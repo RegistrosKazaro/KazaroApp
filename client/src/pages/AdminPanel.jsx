@@ -61,6 +61,7 @@ function ProductsSection() {
   const [cats, setCats] = useState([]);
   const [catsErr, setCatsErr] = useState("");
   const [catFilter, setCatFilter] = useState("");
+  const [pagina, setPagina] = useState(1);
   const [newCatName, setNewCatName] = useState("");
   const [creatingCat, setCreatingCat] = useState(false);
   const [deletingCat, setDeletingCat] = useState(false);
@@ -163,6 +164,16 @@ function ProductsSection() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() =>{
+    setPagina(1);
+  }, [qDeb, catFilter]);
+
+  const POR_PAGINA = 100;
+  const totalPaginas = Math.max(1, Math.ceil(rows.length / POR_PAGINA));
+  const paginaActual = Math.min(pagina, totalPaginas);
+  const desde = (paginaActual - 1) * POR_PAGINA;
+  const visibles = rows.slice(desde, desde + POR_PAGINA);
 
   const startNew = () => {
   setEditingId("__new__");
@@ -835,16 +846,17 @@ const onEdit = async (row) => {
       ) : rows.length === 0 ? (
         <div className="state">Sin resultados</div>
       ) : (
+        <>
         <div className="table like" role="table" aria-label="Lista de productos">
           <div className="t-head" role="row">
             <div style={{ flex: 4 }}>Nombre</div>
             <div style={{ flex: 2, textAlign: "right" }}>Precio</div>
             <div style={{ flex: 2, textAlign: "center" }}>Stock</div>
             <div style={{ flex: 2 }}>Código</div>
-            <div style={{ width: 380, flexShrink: 0 }} /> {/* mismo ancho que .acciones-fila */}
+                        <div style={{ width: 380, flexShrink: 0 }} /> {/* mismo ancho que .acciones-fila */}
           </div>
 
-          {rows.map((r) => (
+          {visibles.map((r) => (
             <div key={r.id} className="t-row" role="row">
               <div style={{ flex: 4, minWidth: 0 }}>
                 <div style={{ fontSize: "0.82rem", wordBreak: "break-word", whiteSpace: "normal", lineHeight: 1.4 }}>
@@ -928,9 +940,32 @@ const onEdit = async (row) => {
                   </>
                 )}
               </div>
-            </div>
+                        </div>
           ))}
         </div>
+        <nav className="paginado" aria-label="Páginas de la lista de productos">
+          <span className="paginado-info">
+            Mostrando {desde + 1}–{Math.min(desde + POR_PAGINA, rows.length)} de {rows.length}
+          </span>
+          <button
+            type="button"
+            className="pill"
+            onClick={() => setPagina(Math.max(1, paginaActual - 1))}
+            disabled={paginaActual === 1}
+          >
+            ← Anterior
+          </button>
+          <span className="paginado-info">Página {paginaActual} de {totalPaginas}</span>
+          <button
+            type="button"
+            className="pill"
+            onClick={() => setPagina(Math.min(totalPaginas, paginaActual + 1))}
+            disabled={paginaActual === totalPaginas}
+          >
+            Siguiente →
+          </button>
+        </nav>
+        </>
       )}
     </section>
   );

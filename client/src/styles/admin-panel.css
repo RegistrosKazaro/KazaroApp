@@ -1637,3 +1637,22 @@
   outline: 3px solid #2563eb;
   outline-offset: 2px;
 }
+
+.admin-panel .paginado{
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.admin-panel .paginado-info{
+  color:#334155;
+  font-size: 13px;
+}
+
+.admin-panel .paginado .pill:disabled{
+  opacity:0.45;
+  cursor: not-allowed;
+}
