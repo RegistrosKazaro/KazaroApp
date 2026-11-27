@@ -240,7 +240,7 @@ export default function DevolucionesDeposito() {
               {hecho.devueltos.map((x) => (
                 <li key={x.productoId}>
                   {formatNumber(x.cantidad)} {x.nombre} — volvió al stock y{" "}
-                  {x.retornable ? "sigue contando como usado"
+                  {x.retornable ? "NO se le cobra: queda como equipamiento prestado"
                     : x.usado ? "se le cobra igual, porque volvió abierto o usado"
                     : "se le descuenta al servicio"}
                 </li>
@@ -291,12 +291,13 @@ export default function DevolucionesDeposito() {
                             <div className="dev-sub">
                               {it.codigo ? `Cód. ${it.codigo}` : "Sin código"}
                               {it.retornable && (
-                                <span className="dev-chip" title="Vuelve al stock, pero el servicio lo usó igual: no se le descuenta">
-                                  va y vuelve
+                                <span className="dev-chip" title="Es equipamiento que se presta: lo que vuelve entra al stock y no se le cobra al servicio">
+                                  va y vuelve: lo que vuelve no se cobra
                                 </span>
                               )}
                             </div>
-                            {it.preguntaEstado && Number(valor) > 0 && (
+                            {/* Number(...) > 0 y no it.preguntaEstado &&: con 0, React imprimía un "0" suelto. */}
+                            {Number(it.preguntaEstado) > 0 && Number(valor) > 0 && (
                               <div className="dev-estado" role="radiogroup"
                                 aria-label={Number(it.preguntaEstado) === 2
                                   ? `¿En qué estado volvió ${it.nombre}?`
@@ -351,7 +352,7 @@ export default function DevolucionesDeposito() {
                           : <> al stock</>}
                         {uDescuentan > 0 && <> · se le descuentan {formatNumber(uDescuentan)} al consumo del servicio</>}
                         {uUsados > 0 && <> · {formatNumber(uUsados)} se le cobran igual: las gastó o las rompió</>}
-                        {uRetornables > 0 && <> · {formatNumber(uRetornables)} de los que van y vuelven: el consumo no cambia</>}
+                        {uRetornables > 0 && <> · {formatNumber(uRetornables)} de los que van y vuelven: no se le cobran, quedan como equipamiento prestado</>}
                       </>
                     )}
                 </p>
@@ -390,7 +391,7 @@ export default function DevolucionesDeposito() {
                   <tr key={u.id}>
                     <td>
                       <div className="dev-nombre">{u.insumo}</div>
-                      {u.tipo === "retornable" && <span className="dev-chip">va y vuelve</span>}
+                      {u.tipo === "retornable" && <span className="dev-chip">va y vuelve: no se cobró</span>}
                       {u.tipo === "usado" && <span className="dev-chip">volvió abierto</span>}
                     </td>
                     <td className="deposito-td--numeric" data-rotulo="Cantidad">{formatNumber(u.cantidad)}</td>

@@ -59,7 +59,7 @@ describe("Devoluciones del depósito", () => {
     const user = userEvent.setup({ delay: null });
     await buscar(user);
     const fila = screen.getByText("TACHO 120 LTS C/RUEDAS").closest("tr");
-    expect(within(fila).getByText("va y vuelve")).toBeInTheDocument();
+    expect(within(fila).getByText("va y vuelve: lo que vuelve no se cobra")).toBeInTheDocument();
   });
 
   it("no deja cargar más de lo que se entregó", async () => {
@@ -79,7 +79,7 @@ describe("Devoluciones del depósito", () => {
     const resumen = document.querySelector(".dev-efecto").textContent;
     expect(resumen).toMatch(/Vuelven 202 unidades al stock/);
     expect(resumen).toMatch(/se le descuentan 200 al consumo del servicio/);
-    expect(resumen).toMatch(/2 de los que van y vuelven: el consumo no cambia/);
+    expect(resumen).toMatch(/2 de los que van y vuelven: no se le cobran, quedan como equipamiento prestado/);
   });
 
   it("registra la devolución y cuenta qué se descuenta y qué no", async () => {
@@ -100,7 +100,7 @@ describe("Devoluciones del depósito", () => {
     expect(await screen.findByText(/Devolución registrada — remito #0001186/)).toBeInTheDocument();
     const hecho = document.querySelector(".dev-hecho").textContent;
     expect(hecho).toMatch(/200 BOLSA NEGRA 80\*100 — volvió al stock y se le descuenta al servicio/);
-    expect(hecho).toMatch(/2 TACHO 120 LTS C\/RUEDAS — volvió al stock y sigue contando como usado/);
+    expect(hecho).toMatch(/2 TACHO 120 LTS C\/RUEDAS — volvió al stock y NO se le cobra: queda como equipamiento prestado/);
   });
 
   it("si el remito no se retiró, muestra el aviso del servidor", async () => {

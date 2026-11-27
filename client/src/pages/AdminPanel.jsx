@@ -676,8 +676,9 @@ const onEdit = async (row) => {
                 <img src={draft.imageUrl} alt="Vista previa" style={{ marginTop: 6, width: 90, height: 90, objectFit: "cover", borderRadius: 8, border: "1px solid #e5e7eb" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
               ) : null}
             </label>
-            {/* Lo que va y vuelve: al devolverlo suma stock, pero el servicio
-                lo usó igual, así que no se le descuenta del consumo. */}
+            {/* Lo que va y vuelve: al devolverlo suma stock y no se cobra; el
+                monto queda informado aparte como equipamiento prestado
+                (v_pedido_items_neto: Subtotal no lo incluye, MontoPrestado sí). */}
             <label className="prod-retornable">
               <input
                 type="checkbox"
@@ -686,7 +687,7 @@ const onEdit = async (row) => {
               />
               <span>
                 Va y vuelve (tacho, contenedor, carro)
-                <small>Al devolverlo vuelve al stock, pero se sigue contando como usado por el servicio.</small>
+                <small>Se presta: lo que vuelve entra al stock y no se le cobra al servicio. Sólo se cobra lo que no vuelve.</small>
               </span>
             </label>
             <label>
