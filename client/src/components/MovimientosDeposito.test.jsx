@@ -1,7 +1,8 @@
-// La planilla de movimientos entre depósitos.
+// Movimientos entre depósitos (rediseño 27/11/2026).
 //
-// Lo importante: que se lea como la de Flexxus (origen, destino, remito) y que
-// no mienta sobre el número de comprobante mientras no esté enganchado.
+// Lo importante: que se entienda de un vistazo si es una salida o una
+// devolución y de qué servicio, y que no mienta sobre el número de Flexxus
+// mientras no esté enganchado.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -33,11 +34,16 @@ const FILAS = [
     numeroMovimiento: null, estadoEnvio: null, sinDeposito: true, responsable: null },
 ];
 
+const POR_TIPO = { salida: { movimientos: 2, unidades: 283 }, entrada: { movimientos: 1, unidades: 50 } };
+
 const DETALLE = {
   ok: true, clave: "d1444", pedidoId: 1444, tipo: "salida", referencia: "OP-0001444",
   unidades: 200,
   items: [{ codigo: "004", nombre: "BOLSA NEGRA 80*100", cantidad: 200, precio: 80, subtotal: 16000 }],
 };
+
+const respuesta = (filas, extra = {}) =>
+  ({ data: { rows: filas, total: filas.length, unidades: 333, porTipo: POR_TIPO, ...extra } });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -49,85 +55,112 @@ beforeEach(() => {
       ]}});
     }
     if (url.startsWith("/deposito/movimientos/")) return Promise.resolve({ data: DETALLE });
-    return Promise.resolve({ data: { rows: FILAS, total: 3, unidades: 333 } });
+    return Promise.resolve(respuesta(FILAS));
   });
 });
 
-const filaDe = async (referencia) =>
-  (await screen.findByText(referencia)).closest("tr");
+const filaDe = async (pedido) => (await screen.findByText(pedido)).closest("tr");
 
 describe("Movimientos entre depósitos", () => {
-  it("muestra la salida con su origen, destino y remito", async () => {
+  it("una salida se lee como salida, con el servicio, las unidades y quién la hizo", async () => {
     render(<MovimientosDeposito />);
-    const fila = await filaDe("OP-0001444");
-    expect(within(fila).getByText(/001 · DEPOSITO CENTRAL/)).toBeTruthy();
-    expect(within(fila).getByText(/626 · DEPOSITO 626/)).toBeTruthy();
+    const fila = await filaDe("#0001444");
+    expect(within(fila).getByText("Salida a servicio")).toBeTruthy();
+    expect(within(fila).getByText("DEPOSITO 626")).toBeTruthy();
+    expect(within(fila).getByText("Depósito Flexxus 626")).toBeTruthy();
     expect(within(fila).getByText("200")).toBeTruthy();
     expect(within(fila).getByText("German Gonzalez")).toBeTruthy();
   });
 
-  it("la entrada va al revés: del servicio al central", async () => {
+  it("una devolución se lee como devolución y muestra el servicio de donde volvió", async () => {
     render(<MovimientosDeposito />);
-    const fila = await filaDe("OP-0001437");
-    const celdas = within(fila).getAllByRole("cell");
-    expect(celdas[3].textContent).toMatch(/343/);
-    expect(celdas[4].textContent).toMatch(/DEPOSITO CENTRAL/);
+    const fila = await filaDe("#0001437");
+    expect(within(fila).getByText("Devolución al central")).toBeTruthy();
+    expect(within(fila).getByText("DEPOSITO 343")).toBeTruthy();
   });
 
-  it("si todavía no se informó a Flexxus, lo dice en vez de inventar un número", async () => {
+  it("si todavía no se cargó en Flexxus, lo dice en vez de inventar un número", async () => {
     render(<MovimientosDeposito />);
-    const fila = await filaDe("OP-0001444");
-    expect(within(fila).getByText("sin informar")).toBeTruthy();
+    const fila = await filaDe("#0001444");
+    expect(within(fila).getByText("Sin cargar")).toBeTruthy();
   });
 
-  it("y cuando sí se informó, muestra el número de comprobante", async () => {
+  it("y cuando sí se cargó, muestra el número de Flexxus", async () => {
     render(<MovimientosDeposito />);
-    const fila = await filaDe("OP-0001437");
+    const fila = await filaDe("#0001437");
     expect(within(fila).getByText("0001-00037813")).toBeTruthy();
   });
 
-  it("marca el servicio que no tiene depósito mapeado", async () => {
+  it("mientras ningún movimiento tenga número de Flexxus, esa columna no aparece", async () => {
+    api.get.mockImplementation((url) => url === "/deposito/movimientos/depositos"
+      ? Promise.resolve({ data: { depositos: [] } })
+      : Promise.resolve(respuesta([FILAS[0], FILAS[2]])));
     render(<MovimientosDeposito />);
-    const fila = await filaDe("OP-0001441");
-    expect(within(fila).getByText("sin depósito")).toBeTruthy();
+    await filaDe("#0001444");
+    expect(screen.queryByRole("columnheader", { name: "N° Flexxus" })).toBeNull();
   });
 
-  it("al abrir una fila trae su detalle", async () => {
+  it("marca el servicio que no tiene depósito en Flexxus", async () => {
+    render(<MovimientosDeposito />);
+    const fila = await filaDe("#0001441");
+    expect(within(fila).getByText("Sin depósito en Flexxus")).toBeTruthy();
+  });
+
+  it("muestra los totales de salidas y devoluciones por separado", async () => {
+    render(<MovimientosDeposito />);
+    expect(await screen.findByText("283")).toBeTruthy();
+    expect(screen.getByText("2 movimientos")).toBeTruthy();
+    expect(screen.getByText("1 movimientos")).toBeTruthy();
+  });
+
+  it("avisa cuando hay más movimientos de los que se muestran", async () => {
+    api.get.mockImplementation((url) => url === "/deposito/movimientos/depositos"
+      ? Promise.resolve({ data: { depositos: [] } })
+      : Promise.resolve(respuesta(FILAS, { total: 319 })));
+    render(<MovimientosDeposito />);
+    expect(await screen.findByText(/Mostrando los 3 más recientes de 319/)).toBeTruthy();
+  });
+
+  it("Ver detalle trae los insumos del movimiento", async () => {
     const user = userEvent.setup({ delay: null });
     render(<MovimientosDeposito />);
-    await user.click(await filaDe("OP-0001444"));
+    const fila = await filaDe("#0001444");
+    await user.click(within(fila).getByRole("button", { name: "Ver detalle" }));
 
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/deposito/movimientos/d1444"));
     expect(await screen.findByText("BOLSA NEGRA 80*100")).toBeTruthy();
-    expect(screen.getByText(/Detalle del movimiento OP-0001444/)).toBeTruthy();
+    expect(screen.getByText(/salió hacia DEPOSITO 626/)).toBeTruthy();
   });
 
-  it("volver a tocarla la cierra", async () => {
+  it("Ocultar detalle lo cierra", async () => {
     const user = userEvent.setup({ delay: null });
     render(<MovimientosDeposito />);
-    await user.click(await filaDe("OP-0001444"));
+    const fila = await filaDe("#0001444");
+    await user.click(within(fila).getByRole("button", { name: "Ver detalle" }));
     await screen.findByText("BOLSA NEGRA 80*100");
 
-    await user.click(await filaDe("OP-0001444"));
+    await user.click(within(fila).getByRole("button", { name: "Ocultar detalle" }));
     await waitFor(() => expect(screen.queryByText("BOLSA NEGRA 80*100")).toBeNull());
   });
 
   it("filtrar por tipo vuelve a pedir sólo ese tipo", async () => {
     const user = userEvent.setup({ delay: null });
     render(<MovimientosDeposito />);
-    await screen.findByText("OP-0001444");
+    await filaDe("#0001444");
 
-    await user.selectOptions(screen.getByLabelText("Tipo"), "salida");
+    const boton = screen.getByRole("button", { name: "Salidas a servicios" });
+    await user.click(boton);
+    expect(boton.getAttribute("aria-pressed")).toBe("true");
     await waitFor(() => {
       const ultima = api.get.mock.calls.filter(([u]) => u === "/deposito/movimientos").at(-1);
       expect(ultima[1].params.tipo).toBe("salida");
     });
   });
 
-  it("el filtro de depósito se arma con los que tienen movimientos", async () => {
+  it("el filtro de servicio se arma con los que tienen movimientos", async () => {
     render(<MovimientosDeposito />);
-    const select = await screen.findByLabelText("Depósito");
-    expect(within(select).getByText(/626 · DEPOSITO 626 \(12\)/)).toBeTruthy();
+    const select = await screen.findByLabelText("Servicio");
+    expect(await within(select).findByText(/DEPOSITO 626 \(depósito 626, 12 mov\.\)/)).toBeTruthy();
   });
 
   it("arranca con el último mes, no con todo el histórico", async () => {
@@ -144,6 +177,6 @@ describe("Movimientos entre depósitos", () => {
         ? Promise.resolve({ data: { depositos: [] } })
         : Promise.resolve({ data: { rows: [], total: 0, unidades: 0 } }));
     render(<MovimientosDeposito />);
-    expect(await screen.findByText("No hay movimientos en ese rango.")).toBeTruthy();
+    expect(await screen.findByText("No hay movimientos en ese rango de fechas.")).toBeTruthy();
   });
 });

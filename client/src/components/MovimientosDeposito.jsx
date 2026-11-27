@@ -1,17 +1,10 @@
 // client/src/components/MovimientosDeposito.jsx
 //
-// Movimientos entre depósitos, con la misma forma que la planilla de Flexxus:
-// tipo, número, fecha, depósito origen, depósito destino, responsable, total
-// de artículos y observaciones. Se abre una fila y se ve su detalle.
-//
-// Cada servicio es un depósito del otro lado, así que lo que sale del central
-// hacia un servicio es una SALIDA y lo que vuelve es una ENTRADA.
-//
-// Los datos salen de lo que ya pasó en el depósito —despachos y devoluciones—,
-// no de la cola de Flexxus. Por eso la planilla sirve desde hoy. Cuando
-// Flexxus se enganche, cada fila además muestra su número de comprobante; hasta
-// entonces va en blanco, que es lo honesto: el movimiento pasó pero todavía no
-// se informó.
+// Movimientos entre depósitos: lo que salió del Depósito Central hacia cada
+// servicio (salidas) y lo que volvió (devoluciones). Cada servicio es un
+// depósito en Flexxus. Rediseñado el 27/11/2026 para que se lea de un vistazo:
+// el tipo con color y texto, el servicio en primer plano, el pedido con su
+// número y el detalle detrás de un botón.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { formatNumber } from "../utils/format";
@@ -25,16 +18,23 @@ const HACE_UN_MES = () => {
   d.setMonth(d.getMonth() - 1);
   return d.toISOString().slice(0, 10);
 };
+const pad7 = (n) => String(n ?? "").padStart(7, "0");
 
-const deposito = (d) =>
-  !d?.codigo ? (d?.nombre || "—") : `${d.codigo} · ${d.nombre || ""}`.trim();
+const TIPOS = [
+  { valor: "", texto: "Todos" },
+  { valor: "salida", texto: "Salidas a servicios" },
+  { valor: "entrada", texto: "Devoluciones al central" },
+];
+
+/** El lado del servicio: el destino de una salida, el origen de una devolución. */
+const ladoServicio = (r) => (r.tipo === "salida" ? r.destino : r.origen);
 
 export default function MovimientosDeposito() {
   const [filtros, setFiltros] = useState({
     tipo: "", desde: HACE_UN_MES(), hasta: HOY(), deposito: "", q: "",
   });
   const [rows, setRows] = useState([]);
-  const [resumen, setResumen] = useState({ total: 0, unidades: 0 });
+  const [resumen, setResumen] = useState({ total: 0, porTipo: null });
   const [depositos, setDepositos] = useState([]);
   const [abierto, setAbierto] = useState(null);     // clave de la fila abierta
   const [detalle, setDetalle] = useState(null);
@@ -55,7 +55,7 @@ export default function MovimientosDeposito() {
         },
       });
       setRows(data?.rows ?? []);
-      setResumen({ total: data?.total ?? 0, unidades: data?.unidades ?? 0 });
+      setResumen({ total: data?.total ?? 0, porTipo: data?.porTipo ?? null });
       setErr("");
     } catch (e) {
       setErr(e?.response?.data?.error || e.message);
@@ -85,8 +85,17 @@ export default function MovimientosDeposito() {
   const cambiar = (campo) => (e) =>
     setFiltros((f) => ({ ...f, [campo]: e.target.value }));
 
+  // Columnas que sólo se muestran si alguna fila tiene el dato: hoy Flexxus no
+  // está conectado y el número de comprobante viene vacío en todas.
+  const hayNumero = rows.some((r) => r.numeroMovimiento);
+  const hayResponsable = rows.some((r) => r.responsable);
+  const columnas = 5 + (hayNumero ? 1 : 0) + (hayResponsable ? 1 : 0);
+
+  const salidas = resumen.porTipo?.salida;
+  const entradas = resumen.porTipo?.entrada;
+
   return (
-    <section className="admin-panel deposito-page">
+    <section className="admin-panel deposito-page mov">
       <div className="dep-topbar">
         <h2 className="deposito-title">Movimientos entre depósitos</h2>
         <button type="button" className="pill pill--ghost" onClick={cargar} disabled={cargando}>
@@ -94,146 +103,172 @@ export default function MovimientosDeposito() {
         </button>
       </div>
 
-      <p className="deposito-footnote">
-        Cada servicio es un depósito. Lo que sale del central hacia un servicio es una
-        salida; lo que vuelve, una entrada. El número de comprobante aparece cuando el
-        movimiento se informa a Flexxus.
+      <p className="mov-intro">
+        Lo que salió del <strong>Depósito Central</strong> hacia cada servicio y lo que volvió.
+        Cada servicio es un depósito en Flexxus: usá esta lista para cargar o controlar esos
+        movimientos allá.
       </p>
 
-      <div className="filters deposito-filters">
-        <label className="deposito-field">
-          <span>Tipo</span>
-          <select className="deposito-select" value={filtros.tipo} onChange={cambiar("tipo")}>
-            <option value="">Todos</option>
-            <option value="salida">Salidas</option>
-            <option value="entrada">Entradas</option>
-          </select>
-        </label>
-        <label className="deposito-field">
-          <span>Desde</span>
-          <input type="date" value={filtros.desde} onChange={cambiar("desde")} />
-        </label>
-        <label className="deposito-field">
-          <span>Hasta</span>
-          <input type="date" value={filtros.hasta} onChange={cambiar("hasta")} />
-        </label>
-        <label className="deposito-field" style={{ minWidth: 220 }}>
-          <span>Depósito</span>
-          <select className="deposito-select" value={filtros.deposito} onChange={cambiar("deposito")}>
-            <option value="">Todos</option>
-            {depositos.map((d) => (
-              <option key={d.codigo} value={d.codigo}>
-                {d.codigo} · {d.nombre} ({d.movimientos})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="deposito-field" style={{ flex: "1 1 220px" }}>
-          <span>Buscar</span>
-          <input className="deposito-search" value={filtros.q} onChange={cambiar("q")}
-            placeholder="N° de remito o servicio…"
-            style={{ maxWidth: "none", width: "100%" }} />
-        </label>
-      </div>
-
-      {err && <div className="state error deposito-state">{err}</div>}
-
-      <div className="dep-order-kpis">
-        <div className="dep-order-kpi dep-order-kpi--prep">
-          <span className="dep-order-kpi-num">{formatNumber(resumen.total)}</span>
-          <span className="dep-order-kpi-lbl">movimientos</span>
+      {/* Totales: salidas y devoluciones por separado */}
+      <div className="mov-totales">
+        <div className="mov-total mov-total--salida">
+          <span className="mov-total-titulo"><span aria-hidden="true">→ </span>Salidas a servicios</span>
+          <span className="mov-total-num">{formatNumber(salidas?.unidades ?? 0)} <small>unidades</small></span>
+          <span className="mov-total-sub">{formatNumber(salidas?.movimientos ?? 0)} movimientos</span>
         </div>
-        <div className="dep-order-kpi dep-order-kpi--open">
-          <span className="dep-order-kpi-num">{formatNumber(resumen.unidades)}</span>
-          <span className="dep-order-kpi-lbl">artículos movidos</span>
+        <div className="mov-total mov-total--entrada">
+          <span className="mov-total-titulo"><span aria-hidden="true">← </span>Devoluciones al central</span>
+          <span className="mov-total-num">{formatNumber(entradas?.unidades ?? 0)} <small>unidades</small></span>
+          <span className="mov-total-sub">{formatNumber(entradas?.movimientos ?? 0)} movimientos</span>
         </div>
       </div>
+
+      {/* Filtros */}
+      <div className="mov-filtros">
+        <div className="mov-tipos" role="group" aria-label="Tipo de movimiento">
+          {TIPOS.map((t) => (
+            <button key={t.valor || "todos"} type="button"
+                    className={`mov-tipo-btn${filtros.tipo === t.valor ? " is-activo" : ""}`}
+                    aria-pressed={filtros.tipo === t.valor}
+                    onClick={() => setFiltros((f) => ({ ...f, tipo: t.valor }))}>
+              {t.texto}
+            </button>
+          ))}
+        </div>
+        <div className="mov-campos">
+          <label className="deposito-field">
+            <span>Desde</span>
+            <input type="date" value={filtros.desde} onChange={cambiar("desde")} />
+          </label>
+          <label className="deposito-field">
+            <span>Hasta</span>
+            <input type="date" value={filtros.hasta} onChange={cambiar("hasta")} />
+          </label>
+          <label className="deposito-field mov-campo-servicio">
+            <span>Servicio</span>
+            <select className="deposito-select" value={filtros.deposito} onChange={cambiar("deposito")}>
+              <option value="">Todos los servicios</option>
+              {depositos.map((d) => (
+                <option key={d.codigo} value={d.codigo}>
+                  {d.nombre} (depósito {d.codigo}, {d.movimientos} mov.)
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="deposito-field mov-campo-buscar">
+            <span>Buscar</span>
+            <input className="deposito-search" value={filtros.q} onChange={cambiar("q")}
+                   placeholder="Número de pedido o nombre del servicio" />
+          </label>
+        </div>
+      </div>
+
+      {err && <div className="state error deposito-state" role="alert">{err}</div>}
+
+      {resumen.total > rows.length && (
+        <p className="mov-aviso">
+          Mostrando los {formatNumber(rows.length)} más recientes de {formatNumber(resumen.total)}.
+          Acotá las fechas o buscá un servicio para ver el resto.
+        </p>
+      )}
 
       <div className="deposito-table-wrapper">
-        <table className="deposito-table" aria-label="Movimientos entre depósitos">
+        <table className="deposito-table mov-tabla" aria-label="Movimientos entre depósitos">
           <thead>
             <tr>
-              <th scope="col">Tipo</th>
-              <th scope="col">Número</th>
               <th scope="col">Fecha</th>
-              <th scope="col">Depósito origen</th>
-              <th scope="col">Depósito destino</th>
-              <th scope="col">Responsable</th>
-              <th scope="col" className="deposito-th--numeric">Artículos</th>
-              <th scope="col">Observaciones</th>
+              <th scope="col">Movimiento</th>
+              <th scope="col">Servicio</th>
+              <th scope="col">Pedido</th>
+              <th scope="col" className="deposito-th--numeric">Unidades</th>
+              {hayResponsable && <th scope="col">Responsable</th>}
+              {hayNumero && <th scope="col">N° Flexxus</th>}
             </tr>
           </thead>
           <tbody>
             {!rows.length && !cargando && (
-              <tr><td colSpan={8} className="deposito-empty">
-                No hay movimientos en ese rango.
+              <tr><td colSpan={columnas} className="deposito-empty">
+                No hay movimientos en ese rango de fechas.
               </td></tr>
             )}
-            {rows.map((r) => [
-              <tr key={r.clave}
-                  className={`deposito-row${abierto === r.clave ? " deposito-row--expanded" : ""}`}
-                  onClick={() => abrir(r)} style={{ cursor: "pointer" }}>
-                <td>
-                  <span className="deposito-code">{r.comprobante}</span>
-                  <div className="deposito-subtext">
-                    {r.tipo === "salida" ? "salida" : "entrada"}
-                  </div>
-                </td>
-                <td>
-                  {r.numeroMovimiento
-                    ? <span className="deposito-code">{r.numeroMovimiento}</span>
-                    : <span className="muted" title="Todavía no se informó a Flexxus">sin informar</span>}
-                </td>
-                <td style={{ whiteSpace: "nowrap" }}>{formatoFechaHoraAr(r.fecha)}</td>
-                <td className="deposito-service-name">{deposito(r.origen)}</td>
-                <td className="deposito-service-name">
-                  {deposito(r.destino)}
-                  {r.sinDeposito && (
-                    <div className="deposito-badge deposito-badge--warning">sin depósito</div>
-                  )}
-                </td>
-                <td>{r.responsable || "—"}</td>
-                <td className="deposito-td--numeric" style={{ fontWeight: 700 }}>
-                  {formatNumber(r.unidades)}
-                  <div className="deposito-subtext">{r.lineas} insumos</div>
-                </td>
-                <td><span className="deposito-code">{r.referencia}</span></td>
-              </tr>,
-
-              abierto === r.clave && (
-                <tr key={`${r.clave}-det`} className="deposito-row--items-container">
-                  <td colSpan={8}>
-                    {!detalle ? (
-                      <div className="deposito-state">Abriendo…</div>
-                    ) : (
-                      <>
-                        <div className="deposito-items-title">
-                          Detalle del movimiento {r.referencia} · {formatNumber(detalle.unidades)} artículos
-                        </div>
-                        <table className="deposito-items-table">
-                          <thead>
-                            <tr>
-                              <th scope="col">Código</th>
-                              <th scope="col">Descripción</th>
-                              <th scope="col" className="deposito-th--numeric">Cantidad</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {detalle.items.map((i, n) => (
-                              <tr key={`${i.codigo || "s"}-${n}`}>
-                                <td><span className="deposito-product-code">{i.codigo || "—"}</span></td>
-                                <td>{i.nombre}</td>
-                                <td className="deposito-td--numeric">{formatNumber(i.cantidad)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </>
-                    )}
+            {rows.map((r) => {
+              const servicio = ladoServicio(r);
+              const esSalida = r.tipo === "salida";
+              const estaAbierto = abierto === r.clave;
+              return [
+                <tr key={r.clave} className={`deposito-row${estaAbierto ? " deposito-row--expanded" : ""}`}>
+                  <td className="mov-fecha">{formatoFechaHoraAr(r.fecha)}</td>
+                  <td>
+                    <span className={`mov-badge ${esSalida ? "mov-badge--salida" : "mov-badge--entrada"}`}>
+                      <span aria-hidden="true">{esSalida ? "→ " : "← "}</span>
+                      {esSalida ? "Salida a servicio" : "Devolución al central"}
+                    </span>
                   </td>
-                </tr>
-              ),
-            ])}
+                  <td>
+                    <div className="mov-servicio">{servicio?.nombre || r.servicio || "—"}</div>
+                    {r.sinDeposito
+                      ? <span className="deposito-badge deposito-badge--warning">Sin depósito en Flexxus</span>
+                      : <div className="mov-deposito">Depósito Flexxus {servicio?.codigo}</div>}
+                  </td>
+                  <td>
+                    <div className="mov-pedido">#{pad7(r.pedidoId)}</div>
+                    <button type="button" className="mov-detalle-btn"
+                            aria-expanded={estaAbierto} onClick={() => abrir(r)}>
+                      {estaAbierto ? "Ocultar detalle" : "Ver detalle"}
+                    </button>
+                  </td>
+                  <td className="deposito-td--numeric">
+                    <div className={`mov-unidades${r.unidades ? "" : " is-cero"}`}>{formatNumber(r.unidades)}</div>
+                    <div className="mov-insumos">
+                      {r.unidades ? `${r.lineas} ${r.lineas === 1 ? "insumo" : "insumos"}` : "sin unidades"}
+                    </div>
+                  </td>
+                  {hayResponsable && <td>{r.responsable || "—"}</td>}
+                  {hayNumero && (
+                    <td>
+                      {r.numeroMovimiento
+                        ? <span className="deposito-code">{r.numeroMovimiento}</span>
+                        : <span className="mov-insumos">Sin cargar</span>}
+                    </td>
+                  )}
+                </tr>,
+
+                estaAbierto && (
+                  <tr key={`${r.clave}-det`} className="deposito-row--items-container">
+                    <td colSpan={columnas}>
+                      {!detalle ? (
+                        <div className="deposito-state">Cargando el detalle…</div>
+                      ) : (
+                        <>
+                          <div className="deposito-items-title">
+                            Pedido #{pad7(r.pedidoId)} · {esSalida ? "salió hacia" : "volvió desde"}{" "}
+                            {servicio?.nombre || r.servicio} · {formatNumber(detalle.unidades)} unidades
+                          </div>
+                          <table className="deposito-items-table">
+                            <thead>
+                              <tr>
+                                <th scope="col">Código</th>
+                                <th scope="col">Insumo</th>
+                                <th scope="col" className="deposito-th--numeric">Cantidad</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {detalle.items.map((i, n) => (
+                                <tr key={`${i.codigo || "s"}-${n}`}>
+                                  <td><span className="deposito-product-code">{i.codigo || "—"}</span></td>
+                                  <td>{i.nombre}</td>
+                                  <td className="deposito-td--numeric">{formatNumber(i.cantidad)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ),
+              ];
+            })}
           </tbody>
         </table>
       </div>

@@ -285,3 +285,22 @@ test("la lista de depositos del filtro sale de los que tienen movimientos", () =
   assert.ok(uno, "el deposito con movimientos tiene que estar en el filtro");
   assert.ok(uno.movimientos > 0);
 });
+
+test("los totales vienen separados en salidas y devoluciones, y suman el total", () => {
+  if (sinBase()) return;
+  const sid = servicioConDeposito("627");
+  const pedidoId = despacho(sid, { fecha: "2026-10-20 10:00:00", lineas: [["T1", 4]] });
+  devolucion(pedidoId, 1, "2026-10-21 09:00:00");
+
+  const r = buscar({ desde: "2026-10-20", hasta: "2026-10-21", busqueda: String(pedidoId) });
+  assert.equal(r.porTipo.salida.movimientos + r.porTipo.entrada.movimientos, r.total);
+  assert.equal(r.porTipo.salida.unidades + r.porTipo.entrada.unidades, r.unidades);
+  assert.equal(r.porTipo.salida.unidades, 4);
+  assert.equal(r.porTipo.entrada.unidades, 1);
+});
+
+test("cada fila trae quien la hizo, para que la pantalla muestre el responsable", () => {
+  if (sinBase()) return;
+  const pedidoId = despacho(servicioConDeposito("628"));
+  assert.equal(filaDe(pedidoId, "salida").empleadoId, 1);
+});

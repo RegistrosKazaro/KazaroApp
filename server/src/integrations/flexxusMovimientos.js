@@ -109,6 +109,11 @@ export function listar(db, {
   const resumen = db.prepare(
     `SELECT COUNT(*) AS total, COALESCE(SUM(m.unidades),0) AS unidades ${desdeSql}`
   ).get(params);
+  // Salidas y devoluciones por separado, para los totales de la pantalla.
+  const porTipo = { salida: { movimientos: 0, unidades: 0 }, entrada: { movimientos: 0, unidades: 0 } };
+  for (const t of db.prepare(
+    `SELECT m.tipo, COUNT(*) AS n, COALESCE(SUM(m.unidades),0) AS u ${desdeSql} GROUP BY m.tipo`
+  ).all(params)) porTipo[t.tipo] = { movimientos: Number(t.n), unidades: Number(t.u) };
 
   const rows = db.prepare(`
     SELECT m.tipo, m.clave, m.pedidoId, m.fecha, m.servicioId, m.empleadoId,
@@ -125,6 +130,7 @@ export function listar(db, {
     rows: rows.map((r) => darleForma(db, r)),
     total: Number(resumen?.total || 0),
     unidades: Number(resumen?.unidades || 0),
+    porTipo,
   };
 }
 
@@ -150,6 +156,7 @@ function darleForma(db, r) {
     destino: esSalida ? delServicio : central,
     servicio: r.servicio || null,
     servicioId: r.servicioId ?? null,
+    empleadoId: r.empleadoId ?? null, // la ruta lo usa para poner el nombre del responsable
     lineas: Number(r.lineas || 0),
     unidades: Number(r.unidades || 0),
     // Null mientras Flexxus no esté enganchado: el movimiento pasó, pero
