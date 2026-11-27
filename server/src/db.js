@@ -1485,7 +1485,7 @@ export function hardDeleteOrder(pedidoId, empresaId) {
 function descontoStock(ped) {
   if (!String(ped?.contabilizado_at ?? "").trim()) return false;
   const contadoAlCrearse = ped.contabilizado_at === ped.Fecha
-    && idsServiciosRioCuarto(ped.empresa_id ?? 1).has(Number(ped.ServicioID));
+    && idsServiciosFueraDeDeposito(ped.empresa_id ?? 1).has(Number(ped.ServicioID));
   return !contadoAlCrearse;
 }
 
@@ -1923,8 +1923,8 @@ export function createOrder({ empleadoId, servicioId, nota, items, asRole = null
     if (!deferStock) {
       try { db.prepare(`UPDATE Pedidos SET contabilizado_at = datetime('now') WHERE PedidoID = ?`).run(pedidoId); }
       catch { /* la columna se asegura al arrancar; si no está, no rompe la creación */ }
-    } else if (servicioIdForInsert && idsServiciosRioCuarto(1).has(Number(servicioIdForInsert))) {
-      // Río Cuarto no pasa por el depósito central: cuenta ya, sin tocar stock.
+    } else if (servicioIdForInsert && idsServiciosFueraDeDeposito(1).has(Number(servicioIdForInsert))) {
+      // Río Cuarto y Maralim no pasan por el depósito central: cuentan ya, sin tocar stock.
       const { f } = db.prepare(`SELECT Fecha AS f FROM Pedidos WHERE PedidoID = ?`).get(pedidoId);
       db.prepare(CONTAR_RIO_CUARTO).run({ id: pedidoId, cuando: f || new Date().toISOString().slice(0, 19).replace("T", " ") });
     }
@@ -3044,9 +3044,9 @@ export function idsServiciosConRepetir(empresaId = 1) {
   return ids;
 }
 
-// "Pedidos Maralim" (19/11/2026): servicios de Ariel Gonzalez que se piden desde
-// una sección propia. Son pedidos de supervisor comunes; sólo cambia en qué
-// sección aparecen el servicio y a quién va el mail (servicio_mail_destino).
+// "Pedidos Maralim" (19/11/2026): servicios de Ariel Gonzalez (los de Río Seco)
+// que se piden desde una sección propia. Desde el 27/11/2026 tampoco pasan por
+// el depósito, igual que Río Cuarto (ver idsServiciosFueraDeDeposito).
 db.exec(`CREATE TABLE IF NOT EXISTS servicios_maralim (service_id INTEGER PRIMARY KEY)`);
 
 // Pazar (empresa 2): todo servicio nuevo nace con todos los insumos activos,
@@ -3071,6 +3071,17 @@ export function idsServiciosMaralim() {
 }
 
 /**
+ * Servicios cuyos pedidos NO pasan por el depósito central: cuentan al crearse
+ * y no descuentan stock. Río Cuarto (16/11/2026) y Maralim, los de Río Seco de
+ * Ariel Gonzalez (pedido del usuario el 27/11/2026).
+ */
+export function idsServiciosFueraDeDeposito(empresaId = 1) {
+  const ids = idsServiciosRioCuarto(empresaId);
+  if (Number(empresaId) === 1) for (const id of idsServiciosMaralim()) ids.add(id);
+  return ids;
+}
+
+/**
  * Deja un pedido de Río Cuarto contado y cerrado, como si ya se hubiera
  * retirado. `cuando` es su fecha: así cae en el mes en que se pidió.
  * No toca stock: no sale del depósito central.
@@ -3085,7 +3096,7 @@ const CONTAR_RIO_CUARTO = `
 /** Los que ya estaban esperando al depósito: pasan a contados con su fecha. */
 export function contarPedidosRioCuartoPendientes() {
   try {
-    const ids = idsServiciosRioCuarto(1);
+    const ids = idsServiciosFueraDeDeposito(1);
     if (!ids.size) return 0;
     const pendientes = db.prepare(
       `SELECT PedidoID AS id, ServicioID AS s, Fecha AS f FROM Pedidos

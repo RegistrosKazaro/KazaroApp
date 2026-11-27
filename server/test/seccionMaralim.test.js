@@ -44,3 +44,20 @@ test("un servicio Maralim sale sólo en su sección y puede repetir pedidos", as
   assert.ok(M.idsServiciosConRepetir(1).has(maralim), "puede repetir pedidos");
   assert.ok(!M.idsServiciosConRepetir(1).has(comun));
 });
+
+test("los pedidos de un servicio Maralim no pasan por el depósito: cuentan al crearse y no tocan stock", () => {
+  if (!handler) return;
+  const { db } = M;
+  const srv = Number(db.prepare(`INSERT INTO Servicios (ServicioNombre, empresa_id) VALUES (?, 1)`).run(`ESCUELA PRUEBA RIO SECO ${Date.now()}`).lastInsertRowid);
+  db.prepare(`INSERT INTO servicios_maralim (service_id) VALUES (?)`).run(srv);
+  const emp = Number(db.prepare(`INSERT INTO Empleados (Nombre, Apellido, Email, username, is_active, empresa_id) VALUES ('Sup','RS',?,?,1,1)`).run(`rs${Date.now()}@x.com`, `rs.${Date.now()}`).lastInsertRowid);
+  db.prepare(`INSERT INTO Roles_Empleados (EmpleadoID, RolID) VALUES (?, (SELECT RolID FROM Roles WHERE Nombre = 'Supervisor' COLLATE NOCASE))`).run(emp);
+  const art = Number(db.prepare(`INSERT INTO Productos (ProductName, Precio, Stock, empresa_id, is_active, Code) VALUES ('RS INSUMO', 10, 100, 1, 1, ?)`).run(`RS${Date.now()}`.slice(-12)).lastInsertRowid);
+
+  const id = M.createOrder({ empleadoId: emp, servicioId: srv, asRole: "supervisor", items: [{ productId: art, qty: 5 }] });
+  const p = db.prepare(`SELECT Status, contabilizado_at, Fecha FROM Pedidos WHERE PedidoID = ?`).get(id);
+  assert.equal(p.Status, "closed");
+  assert.equal(p.contabilizado_at, p.Fecha);
+  assert.equal(db.prepare(`SELECT Stock FROM Productos WHERE ProductID = ?`).get(art).Stock, 100);
+  assert.ok(M.idsServiciosFueraDeDeposito(1).has(srv));
+});
