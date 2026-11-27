@@ -841,7 +841,7 @@ const onEdit = async (row) => {
             <div style={{ flex: 2, textAlign: "right" }}>Precio</div>
             <div style={{ flex: 2, textAlign: "center" }}>Stock</div>
             <div style={{ flex: 2 }}>Código</div>
-            <div style={{ width: 280 }} />
+            <div style={{ width: 380, flexShrink: 0 }} /> {/* mismo ancho que .acciones-fila */}
           </div>
 
           {rows.map((r) => (
@@ -880,15 +880,7 @@ const onEdit = async (row) => {
 
               <div style={{ flex: 2 }}>{r.code ?? "—"}</div>
 
-              <div
-                style={{
-                  width: 280,
-                  display: "flex",
-                  gap: 6,
-                  justifyContent: "flex-end",
-                  flexWrap: "wrap",
-                }}
-              >
+                           <div className="acciones-fila">
                 {stockEdit?.id === r.id ? (
                   <>
                     <button type="button" className="pill" onClick={saveStock}>
@@ -914,8 +906,7 @@ const onEdit = async (row) => {
   Editar
 </button>
 <button
-  className={`pill ${r.is_active === 0 ? "" : "danger"}`}
-  style={{ background: r.is_active === 0 ? "#f0fdf4" : undefined, color: r.is_active === 0 ? "#16a34a" : undefined }}
+  className={`pill ${r.is_active === 0 ? "success" : "danger"}`}
   onClick={async () => {
     try {
       const { data } = await api.put(`/admin/products/${r.id}/toggle-active`);
@@ -929,7 +920,7 @@ const onEdit = async (row) => {
   {r.is_active === 0 ? "Activar" : "Desactivar"}
 </button>
 <button
-  className="pill danger"
+    className="pill danger eliminar"
   onClick={() => onDelete(r.id)}
 >
   Eliminar
@@ -4444,7 +4435,7 @@ function MailPauseControl() {
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-      <span style={{ fontSize: "0.8rem", color: "#6b7280" }}>Pausar mails:</span>
+      <span style={{ fontSize: "0.8rem", color: "#4b5563" }}>Pausar mails:</span>
       {[["30 min", 30], ["2 h", 120], ["4 h", 240]].map(([lbl, min]) => (
         <button key={min} type="button" className="pill pill--ghost" onClick={() => pausar(min)} disabled={busy}>
           {lbl}

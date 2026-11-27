@@ -1601,3 +1601,39 @@
   outline-offset: -3px;
   border-radius: 999px;
 }
+
+.admin-panel .admin-side-title{
+  color: #475569;
+  font-size: 12px;
+}
+
+.admin-panel .pill{
+  min-height: 32px;
+  font-size: 13px;
+  padding: 6px 12px;
+}
+
+.admin-panel .acciones-fila{
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  /* Ancho fijo, igual al de la cabecera: si no, cada fila mide distinto
+     (activas e inactivas tienen otros botones) y las columnas no se alinean. */
+  width: 380px;
+}
+
+.admin-panel .pill.success{
+  background: #f0fdf4;
+  color:#15803d;
+  border-color: #bbf7d0;
+}
+
+.admin-panel .pill.eliminar {
+  margin-left: 10px;
+}
+.admin-panel :is(button, a, input, select, textarea):focus-visible{
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
