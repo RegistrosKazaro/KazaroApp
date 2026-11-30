@@ -236,6 +236,24 @@
 .admin-panel .toolbar > .btn {
   flex: none;
 }
+.admin-panel .grupo-excel {
+  display: flex;
+
+
+  gap: 0.5rem;
+  align-items: center;
+  padding-left: 0.75rem;
+  border-left: 1px solid #e5e7eb;
+}
+
+.admin-panel .grupo-excel .nombre-archivo {
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 
 .admin-panel .select-row {
   display: flex;
@@ -1655,4 +1673,267 @@
 .admin-panel .paginado .pill:disabled{
   opacity:0.45;
   cursor: not-allowed;
+}
+
+@media (max-width: 960px){
+  .admin-panel .grupo-excel{
+    flex-wrap: wrap;
+    padding-left: 0;
+    border-left: 0;
+  }
+  .admin-panel .table.like:has(.acciones-fila) .t-head{
+    display: none;
+  }
+  .admin-panel .t-row:has(.acciones-fila){
+    flex-wrap: wrap;
+  }
+  .admin-panel .t-row:has(.acciones-fila)> :first-child{
+    flex: 1 0 100% !important;
+  }
+  .admin-panel .acciones-fila{
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+.admin-panel .page-header h2{
+  font-size: 1.25rem;
+}
+
+.admin-panel .section-header{
+  align-items: stretch;
+}
+
+.admin-panel .section-header h3{
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.admin-panel .toolbar{
+  justify-content: flex-start;
+}
+
+.admin-panel .toolbar .input:not([type="checkbox"]),
+.admin-panel .toolbar .select{
+  min-height: 40px;
+  background: #fff;
+  border-color: #cbd5e1;
+  border-radius: 8px;
+}
+
+.admin-panel .btn{
+  min-height: 40px;
+  border-radius: 8px;
+}
+
+.admin-panel .btn:not(.btn.primary){
+  background: #fff;
+  color: #334155;
+  box-shadow: inset 0 0 0 1px #cbd5e1;
+}
+
+.admin-panel .btn.btn:not(.btn.primary):hover{
+  background: #f1f5f9;
+}
+
+.admin-panel .grupo-excel{
+  padding-left: 0;
+  border-left: 0;
+}
+/* ===== Rediseño del panel ===== */
+main:has(> .admin-panel) {
+  padding: 0;
+}
+
+.admin-panel {
+  max-width: none;
+  padding: 0;
+  gap: 0;
+}
+
+.admin-panel .page-header {
+  padding: 12px 28px;
+  background: #fff;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.admin-panel .admin-shell {
+  gap: 0;
+}
+
+.admin-panel .admin-content {
+  padding: 24px 28px 40px;
+}
+
+.admin-panel .admin-side {
+  padding: 18px 12px;
+  background: color-mix(in srgb, var(--brand-dark) 40%, #0b1c33); /* azul en Kazaro, verde en Pazar */
+}
+
+/* !important: el tema de Pazar (EmpresaProvider) pinta estos enlaces con !important */
+.admin-panel .admin-side .admin-side-title {
+  color: #cbd5e1 !important;
+}
+
+.admin-panel .admin-side .admin-side-link {
+  color: #e2e8f0 !important;
+}
+
+.admin-panel .admin-side .admin-side-link:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #fff !important;
+}
+
+.admin-panel .admin-side .admin-side-link.is-active {
+  background: #fff !important;
+  color: #0f172a !important;
+  font-weight: 700;
+}
+
+.admin-panel .admin-side .admin-side-link:focus-visible {
+  outline-color: #fff;
+}
+
+@media (min-width: 1081px) {
+  .admin-panel .admin-side {
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+  }
+
+  .admin-panel .admin-side-group + .admin-side-group {
+    margin-top: 12px;
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-panel .page-header {
+    padding: 12px 16px;
+  }
+
+  .admin-panel .admin-content {
+    padding: 16px 12px 32px;
+  }
+}
+
+/* Productos: filas */
+.admin-panel .table.like:has(.acciones-fila) {
+  overflow: visible; /* si no, el menú ⋯ se corta en las últimas filas */
+}
+
+@media (min-width: 961px) {
+  .admin-panel .acciones-fila {
+    width: 190px;
+  }
+}
+
+.admin-panel .prod-nombre {
+  flex: 4;
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+
+.admin-panel .prod-precio {
+  flex: 2;
+  text-align: right;
+}
+
+.admin-panel .prod-stock {
+  flex: 2;
+  text-align: center;
+}
+
+.admin-panel .prod-codigo {
+  flex: 2;
+  color: #475569;
+}
+
+.admin-panel .stock-ok,
+.admin-panel .stock-cero {
+  display: inline-block;
+  min-width: 64px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.admin-panel .stock-cero {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.admin-panel .t-row.fila-inactiva {
+  background: #f8fafc;
+}
+
+.admin-panel .fila-inactiva .prod-nombre {
+  color: #64748b;
+}
+
+.admin-panel .etiqueta {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.admin-panel .mas {
+  position: relative;
+}
+
+.admin-panel .mas > summary {
+  list-style: none;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.admin-panel .mas > summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-panel .mas-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+}
+
+.admin-panel .mas-menu button {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-panel .mas-menu button:hover {
+  background: #f1f5f9;
+}
+
+.admin-panel .mas-menu button.peligro {
+  color: #b91c1c;
+}
+
+.admin-panel .mas-menu button.peligro:hover {
+  background: #fef2f2;
 }

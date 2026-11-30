@@ -555,41 +555,41 @@ const onEdit = async (row) => {
             {loading ? "Buscando…" : "Buscar"}
           </button>
 
-          <button
-            className="btn ghost"
-            type="button"
-            onClick={() => {
-              setQ("");
-              setCatFilter("");
-            }}
-          >
-            Limpiar filtros
-          </button>
+          {(q || catFilter) && (
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() => {
+                setQ("");
+                setCatFilter("");
+              }}
+            >
+              Limpiar filtros
+            </button>
+          )}
 
           {/* ===== Export/Import Excel ===== */}
-          <button className="btn" type="button" onClick={downloadExcel}>
-            Descargar Excel
-          </button>
+          <div className="grupo-excel" role="group" aria-label="Excel de productos">
+            <button className="btn ghost" type="button" onClick={downloadExcel}>
+              Descargar Excel
+            </button>
 
-          <label className="btn" style={{ cursor: "pointer" }}>
-            Subir Excel
-            <input
-              type="file"
-              accept=".xlsx,.xls"
-              style={{ display: "none" }}
-              onChange={(e) => setImportFile(e.target.files?.[0] || null)}
-            />
-          </label>
+            <label className="btn ghost" style={{ cursor: "pointer" }} title={importFile?.name || ""}>
+              <span className="nombre-archivo">{importFile ? importFile.name : "Elegir Excel…"}</span>
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                style={{ display: "none" }}
+                onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+              />
+            </label>
 
-          <button
-            className="btn"
-            type="button"
-            onClick={importExcel}
-            disabled={!importFile || importing}
-            title={!importFile ? "Elegí un .xlsx" : ""}
-          >
-            {importing ? "Importando…" : "Importar"}
-          </button>
+            {importFile && (
+              <button className="btn" type="button" onClick={importExcel} disabled={importing}>
+                {importing ? "Importando…" : "Importar"}
+              </button>
+            )}
+          </div>
 
           <div style={{ flex: 1 }} />
 
@@ -853,22 +853,21 @@ const onEdit = async (row) => {
             <div style={{ flex: 2, textAlign: "right" }}>Precio</div>
             <div style={{ flex: 2, textAlign: "center" }}>Stock</div>
             <div style={{ flex: 2 }}>Código</div>
-                        <div style={{ width: 380, flexShrink: 0 }} /> {/* mismo ancho que .acciones-fila */}
+                        <div style={{ width: 190, flexShrink: 0 }} /> {/* mismo ancho que .acciones-fila */}
           </div>
 
-          {visibles.map((r) => (
-            <div key={r.id} className="t-row" role="row">
-              <div style={{ flex: 4, minWidth: 0 }}>
-                <div style={{ fontSize: "0.82rem", wordBreak: "break-word", whiteSpace: "normal", lineHeight: 1.4 }}>
+                    {visibles.map((r) => (
+            <div key={r.id} className={`t-row ${r.is_active === 0 ? "fila-inactiva" : ""}`} role="row">
+              <div className="prod-nombre">
                 {r.name}
-                 </div>
-                  </div>
+                {r.is_active === 0 && <span className="etiqueta">Inactivo</span>}
+              </div>
 
-              <div style={{ flex: 2, textAlign: "right" }}>
+              <div className="prod-precio">
                 {r.price == null ? "—" : money(r.price)}
               </div>
 
-              <div style={{ flex: 2, textAlign: "center" }}>
+              <div className="prod-stock">
                 {stockEdit?.id === r.id ? (
                   <input
                     className="input"
@@ -886,62 +885,79 @@ const onEdit = async (row) => {
                     aria-label={`Stock para ${r.name}`}
                   />
                 ) : (
-                  r.stock ?? 0
+                  <span className={Number(r.stock ?? 0) > 0 ? "stock-ok" : "stock-cero"}>
+                    {r.stock ?? 0}
+                  </span>
                 )}
               </div>
 
-              <div style={{ flex: 2 }}>{r.code ?? "—"}</div>
+              <div className="prod-codigo">{r.code ?? "—"}</div>
 
-                           <div className="acciones-fila">
+              <div className="acciones-fila">
                 {stockEdit?.id === r.id ? (
                   <>
                     <button type="button" className="pill" onClick={saveStock}>
                       Guardar
                     </button>
-                    <button
-                      type="button"
-                      className="pill ghost"
-                      onClick={cancelStockEdit}
-                    >
+                    <button type="button" className="pill ghost" onClick={cancelStockEdit}>
                       Cancelar
                     </button>
                   </>
                 ) : (
                   <>
-                    <button className="pill" onClick={() => startStockEdit(r)}>
-  Stock
-</button>
-<button className="pill" onClick={() => adjustStock(r)} title="Devolución / ajuste con motivo">
-  Ajustar
-</button>
-<button className="pill" onClick={() => onEdit(r)}>
-  Editar
-</button>
-<button
-  className={`pill ${r.is_active === 0 ? "success" : "danger"}`}
-  onClick={async () => {
-    try {
-      const { data } = await api.put(`/admin/products/${r.id}/toggle-active`);
-      setRows(prev => prev.map(p => p.id === r.id ? { ...p, is_active: data.is_active } : p));
-      setStatusMsg(data.is_active ? "Producto activado." : "Producto desactivado.");
-    } catch (e) {
-      setErr(e?.response?.data?.error || "No se pudo cambiar el estado");
-    }
-  }}
->
-  {r.is_active === 0 ? "Activar" : "Desactivar"}
-</button>
-<button
-    className="pill danger eliminar"
-  onClick={() => onDelete(r.id)}
->
-  Eliminar
-</button>
+                    <button type="button" className="pill" onClick={() => onEdit(r)}>
+                      Editar
+                    </button>
+                    <button type="button" className="pill" onClick={() => startStockEdit(r)}>
+                      Stock
+                    </button>
+
+                    <details
+                      className="mas"
+                      name="acciones-producto"
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") e.currentTarget.open = false;
+                      }}
+                      onBlur={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+                      }}
+                      onClick={(e) => {
+                        if (e.target.closest("button")) e.currentTarget.open = false;
+                      }}
+                    >
+                      <summary className="pill" aria-label={`Más acciones para ${r.name}`}>
+                        ⋯
+                      </summary>
+                      {/* tabIndex: sin esto, tocar el borde del menú lo cierra */}
+                      <div className="mas-menu" tabIndex={-1}>
+                        <button type="button" onClick={() => adjustStock(r)}>
+                          Devolución / ajuste
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const { data } = await api.put(`/admin/products/${r.id}/toggle-active`);
+                              setRows(prev => prev.map(p => p.id === r.id ? { ...p, is_active: data.is_active } : p));
+                              setStatusMsg(data.is_active ? "Producto activado." : "Producto desactivado.");
+                            } catch (e) {
+                              setErr(e?.response?.data?.error || "No se pudo cambiar el estado");
+                            }
+                          }}
+                        >
+                          {r.is_active === 0 ? "Activar" : "Desactivar"}
+                        </button>
+                        <button type="button" className="peligro" onClick={() => onDelete(r.id)}>
+                          Eliminar
+                        </button>
+                      </div>
+                    </details>
                   </>
                 )}
               </div>
-                        </div>
+            </div>
           ))}
+
         </div>
         <nav className="paginado" aria-label="Páginas de la lista de productos">
           <span className="paginado-info">
@@ -4405,6 +4421,7 @@ const NAV_ICONS = {
   clasificar: ["M4 5h16M4 12h16M4 19h16", "M9 5v14"],
   massReassign:    ["M4 8h13l-3-3M20 16H7l3 3"],
   orders:          ["M9 4h6v3H9zM7 5H5v15h14V5h-2M9 12h6M9 16h4"],
+  control:         ["M9 4h6v3H9zM7 5H5v15h14V5h-2", "M9 13l2 2 4-4"],
   historial:       ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 4v4h4M12 7v5l3 2"],
   budgets:         ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z", "M14 3v5h5M9 13h6M9 17h4"],
   reports:         ["M4 20V10M10 20V4M16 20v-7M22 20H2"],
