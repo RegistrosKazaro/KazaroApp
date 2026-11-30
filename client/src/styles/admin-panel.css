@@ -2057,3 +2057,47 @@ main:has(> .admin-panel) {
 .admin-panel .inf-kpis {
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
 }
+
+/* ===== Asignar servicios ===== */
+.admin-panel .asig-columnas {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+}
+
+.admin-panel .asig-columnas h4 {
+  margin: 0;
+}
+
+.admin-panel .list:has(.nombre-largo) {
+  max-height: 60vh;
+}
+
+.admin-panel .filtros-rapidos.filtros-dos {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.admin-panel .toolbar > .asig-supervisor {
+  flex: 0 1 340px;
+}
+
+.admin-panel .asig-mas {
+  margin: 12px;
+}
+
+@media (max-width: 960px) {
+  .admin-panel .asig-columnas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 961px) {
+  .admin-panel .asig-columnas .list-row {
+    flex-wrap: nowrap;
+  }
+
+  .admin-panel .asig-columnas .list-row > :last-child {
+    flex-shrink: 0;
+    max-width: 45%;
+  }
+}

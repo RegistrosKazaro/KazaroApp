@@ -991,198 +991,206 @@ const onEdit = async (row) => {
   );
 }
 
+// Cuántos servicios se muestran antes de “Ver más”.
+const SERVICIOS_A_LA_VISTA = 100;
+
 function AssignServicesSection() {
   const [supervisors, setSupervisors] = useState([]);
   const [selectedSupervisor, setSelectedSupervisor] = useState("");
-  const [assignments, setAssignments] = useState([]);
-
-  const [q, setQ] = useState("");
-  const qDeb = useDebounced(q, 300);
   const [services, setServices] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [assignments, setAssignments] = useState([]);
+  const [q, setQ] = useState("");
+  const [soloLibres, setSoloLibres] = useState(true);
+  const [limite, setLimite] = useState(SERVICIOS_A_LA_VISTA);
+  const [cargado, setCargado] = useState(false);
+  const [guardando, setGuardando] = useState(false);
   const [msg, setMsg] = useState("");
-
-  const loadSupervisors = useCallback(async () => {
-    try {
-      setSupervisors((await api.get("/admin/supervisors")).data || []);
-    } catch {
-      setMsg("Error al listar supervisores");
-    }
-  }, []);
+  const [err, setErr] = useState("");
 
   const loadAssignments = useCallback(async () => {
-    if (!selectedSupervisor) {
-      setAssignments([]);
-      return;
-    }
-    try {
-      const { data } = await api.get("/admin/assignments", {
-        params: { EmpleadoID: selectedSupervisor },
-      });
-      setAssignments(Array.isArray(data) ? data : []);
-    } catch {
-      setMsg("Error al listar asignaciones");
-    }
-  }, [selectedSupervisor]);
-
-  const searchServices = useCallback(async () => {
-    setLoading(true);
-    setMsg("");
-    try {
-      if (!qDeb || String(qDeb).trim().length < 2) {
-        setServices([]);
-        return;
-      }
-      const { data } = await api.get("/admin/services", {
-        params: { q: String(qDeb).trim(), limit: 50 },
-      });
-      setServices(Array.isArray(data) ? data : []);
-    } catch {
-      setMsg("Error al buscar servicios");
-    } finally {
-      setLoading(false);
-    }
-  }, [qDeb]);
+    const { data } = await api.get("/admin/assignments");
+    setAssignments(Array.isArray(data) ? data : []);
+  }, []);
 
   useEffect(() => {
-    loadSupervisors();
-  }, [loadSupervisors]);
-
-  useEffect(() => {
-    loadAssignments();
+    Promise.all([
+      api.get("/admin/supervisors").then(({ data }) => setSupervisors(Array.isArray(data) ? data : [])),
+      api.get("/admin/services-all").then(({ data }) => setServices(Array.isArray(data) ? data : [])),
+      loadAssignments(),
+    ])
+      .then(() => setCargado(true))
+      .catch(() => setErr("No se pudieron cargar los servicios. Recargá la página."));
   }, [loadAssignments]);
 
-  useEffect(() => {
-    searchServices();
-  }, [searchServices]);
+  // Se compara por número: hay servicios guardados como 904.0.
+  const duenio = useMemo(
+    () => new Map(assignments.map((a) => [Number(a.ServicioID), a])),
+    [assignments]
+  );
 
-  const onAssign = async (serviceId) => {
-    if (!selectedSupervisor) {
-      setMsg("Elegí un supervisor");
-      return;
-    }
+  const texto = norm(q.trim());
+  const coincide = (nombre, id) =>
+    !texto || norm(String(nombre ?? "")).includes(texto) || String(id).includes(texto);
+
+  const libres = services.filter((s) => !duenio.has(Number(s.id))).length;
+  const resultados = services.filter(
+    (s) => (!soloLibres || !duenio.has(Number(s.id))) && coincide(s.name, s.id)
+  );
+  const propios = assignments.filter((a) => String(a.EmpleadoID) === selectedSupervisor);
+  const nombreSupervisor = supervisors.find((s) => String(s.id) === selectedSupervisor)?.username;
+
+  const cambiar = async (accion, listo, fallo) => {
+    setGuardando(true);
+    setMsg("");
+    setErr("");
     try {
-      await api.post("/admin/assignments", {
-        EmpleadoID: Number(selectedSupervisor),
-        ServicioID: Number(serviceId),
-      });
-      setMsg("Servicio asignado");
+      await accion();
+      setMsg(listo);
+    } catch (e) {
+      setErr(e?.response?.data?.error || fallo);
+    }
+    // También si falló: puede ser que otra persona lo haya asignado recién.
+    try {
       await loadAssignments();
-      await searchServices();
     } catch {
-      setMsg("No se pudo asignar");
+      setErr("No se pudo actualizar la lista. Recargá la página.");
+    } finally {
+      setGuardando(false);
     }
   };
 
-  const onUnassign = async (assignmentRowId, serviceName) => {
-    if (!confirm(`¿Quitar ${serviceName} del supervisor?`)) return;
-    try {
-      await api.delete(`/admin/assignments/${assignmentRowId}`);
-      setMsg("Asignación eliminada");
-      await loadAssignments();
-      await searchServices();
-    } catch {
-      setMsg("No se pudo eliminar");
-    }
+  const onAssign = (s) =>
+    cambiar(
+      () => api.post("/admin/assignments", { EmpleadoID: Number(selectedSupervisor), ServicioID: Number(s.id) }),
+      `${s.name} quedó asignado a ${nombreSupervisor}.`,
+      "No se pudo asignar"
+    );
+
+  const onUnassign = (a) => {
+    if (!confirm(`¿Quitar ${a.service_name} del supervisor?`)) return;
+    cambiar(
+      () => api.delete(`/admin/assignments/${a.id}`),
+      `${a.service_name} quedó sin supervisor.`,
+      "No se pudo quitar"
+    );
   };
 
   return (
     <section className="srv-card" aria-labelledby="assign-heading">
       <div className="section-header">
         <h3 id="assign-heading">Asignar servicios a supervisores</h3>
-        {msg && <div className="state">{msg}</div>}
+        <p className="muted">Elegí un supervisor y asignale servicios de la lista.</p>
       </div>
 
       <div className="toolbar">
-        <label className="select-row">
-          <span>Supervisor</span>
-          <select
-            className="select"
-            value={selectedSupervisor}
-            onChange={(e) => setSelectedSupervisor(e.target.value)}
-            aria-label="Supervisor"
-          >
-            <option value="">— Elegí —</option>
-            {supervisors.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.username}
-              </option>
-            ))}
-          </select>
-        </label>
+        <select
+          className="select asig-supervisor"
+          value={selectedSupervisor}
+          onChange={(e) => { setSelectedSupervisor(e.target.value); setMsg(""); setErr(""); }}
+          aria-label="Supervisor"
+        >
+          <option value="">— Elegí un supervisor —</option>
+          {supervisors.map((s) => (
+            <option key={s.id} value={s.id}>{s.username}</option>
+          ))}
+        </select>
 
         <input
           className="input"
-          placeholder="Buscar servicio… (mín. 2 letras)"
+          placeholder="Buscar servicio por nombre o número…"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => { setQ(e.target.value); setLimite(SERVICIOS_A_LA_VISTA); }}
           aria-label="Buscar servicio"
         />
-        <button className="btn" onClick={searchServices} disabled={loading}>
-          {loading ? "Buscando…" : "Buscar"}
-        </button>
       </div>
 
-      {!selectedSupervisor ? (
-        <div className="hint">Elegí un supervisor y buscá un servicio.</div>
-      ) : (
-        <div className="grid-2">
-          <div>
-            <h4>Resultados</h4>
-            <div className="list">
-              {services.length === 0 ? (
-                <div className="state">
-                  {qDeb?.length >= 2 ? "Sin coincidencias." : "Escribí para buscar…"}
-                </div>
-              ) : (
-                services.map((s) => (
-                  <div key={s.id} className="list-row">
-                    <div className="nombre-largo">{s.name}</div>
-                    <div>
-                      {s.is_assigned ? (
-                        <span className="muted">Lo tiene {s.assigned_to || "otro supervisor"}</span>
-                      ) : (
-                        <button
-                          className="pill"
-                          onClick={() => onAssign(s.id)}
-                          aria-label={`Asignar ${s.name}`}
-                        >
-                          Asignar
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          <div>
-            <h4>Asignados</h4>
-            <div className="list">
-              {assignments.length === 0 ? (
-                <div className="state">Sin asignaciones.</div>
-              ) : (
-                assignments.map((a) => (
-                  <div key={a.id} className="list-row">
-                    <div className="nombre-largo">
-                      {a.service_name}{" "}
-                      <span className="muted">ID: {a.ServicioID}</span>
-                    </div>
-                    <button
-                      className="pill danger"
-                      onClick={() => onUnassign(a.id, a.service_name)}
-                      aria-label={`Quitar ${a.service_name}`}
-                    >
-                      Quitar
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+      {(msg || err) && (
+        <div className={`state ${err ? "error" : "success"}`} role={err ? "alert" : "status"}>
+          {err || msg}
         </div>
       )}
+
+      <div className="filtros-rapidos filtros-dos" role="group" aria-label="Filtros rápidos">
+        {[[true, "Sin supervisor", libres], [false, "Todos los servicios", services.length]].map(([valor, nombre, cantidad]) => (
+          <button
+            key={nombre}
+            type="button"
+            className="filtro-rapido"
+            aria-pressed={soloLibres === valor}
+            onClick={() => { setSoloLibres(valor); setLimite(SERVICIOS_A_LA_VISTA); }}
+          >
+            <strong>{cargado ? cantidad : "…"}</strong>
+            {nombre}
+          </button>
+        ))}
+      </div>
+
+      <div className="asig-columnas">
+        <div>
+          <h4>Servicios ({resultados.length})</h4>
+          <div className="list">
+            {!cargado ? (
+              !err && <div className="state">Cargando…</div>
+            ) : resultados.length === 0 ? (
+              <div className="state">Ningún servicio coincide.</div>
+            ) : (
+              resultados.slice(0, limite).map((s) => {
+                const a = duenio.get(Number(s.id));
+                return (
+                  <div key={s.id} className="list-row">
+                    <div className="nombre-largo">{s.name}</div>
+                    {a ? (
+                      <span className="muted">Lo tiene {a.supervisor_username || "otro supervisor"}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pill"
+                        onClick={() => onAssign(s)}
+                        disabled={!selectedSupervisor || guardando}
+                        title={selectedSupervisor ? "" : "Primero elegí un supervisor"}
+                        aria-label={`Asignar ${s.name}`}
+                      >
+                        Asignar
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+            {cargado && resultados.length > limite && (
+              <button type="button" className="btn asig-mas" onClick={() => setLimite(limite + SERVICIOS_A_LA_VISTA)}>
+                Ver más (quedan {resultados.length - limite})
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <h4>{selectedSupervisor ? `Los de ${nombreSupervisor} (${propios.length})` : "Los de este supervisor"}</h4>
+          <div className="list">
+            {!selectedSupervisor ? (
+              <div className="state">Elegí un supervisor para ver sus servicios.</div>
+            ) : propios.length === 0 ? (
+              <div className="state">Todavía no tiene servicios.</div>
+            ) : (
+              propios.map((a) => (
+                <div key={a.id} className="list-row">
+                  <div className="nombre-largo">{a.service_name}</div>
+                  <button
+                    type="button"
+                    className="pill danger"
+                    onClick={() => onUnassign(a)}
+                    disabled={guardando}
+                    aria-label={`Quitar ${a.service_name}`}
+                  >
+                    Quitar
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
@@ -1672,9 +1680,9 @@ function AsignarPorServicio() {
   const [service, setService] = useState(null);
 
   const [qSrv, setQSrv] = useState("");
-  const qSrvDeb = useDebounced(qSrv, 300);
-  const [srvResults, setSrvResults] = useState([]);
-  const [srvLoading, setSrvLoading] = useState(false);
+  const [servicios, setServicios] = useState([]);
+  const [limiteSrv, setLimiteSrv] = useState(SERVICIOS_A_LA_VISTA);
+  const [srvLoading, setSrvLoading] = useState(true);
   const [srvMsg, setSrvMsg] = useState("");
 
   const [q, setQ] = useState("");
@@ -1688,23 +1696,17 @@ function AsignarPorServicio() {
   const [assignMsg, setAssignMsg] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const searchServices = useCallback(async () => {
-    setSrvLoading(true);
-    setSrvMsg("");
-    try {
-      const term = String(qSrvDeb || "").trim();
-      if (!term || term.length < 2) {
-        setSrvResults([]);
-        return;
-      }
-      const { data } = await api.get("/admin/services", { params: { q: term, limit: 50 } });
-      setSrvResults(Array.isArray(data) ? data : []);
-    } catch {
-      setSrvMsg("Error al buscar servicios");
-    } finally {
-      setSrvLoading(false);
-    }
-  }, [qSrvDeb]);
+  useEffect(() => {
+    api.get("/admin/services-all")
+      .then(({ data }) => setServicios(Array.isArray(data) ? data : []))
+      .catch(() => setSrvMsg("Error al cargar los servicios"))
+      .finally(() => setSrvLoading(false));
+  }, []);
+
+  const terminoSrv = norm(qSrv.trim());
+  const srvResults = servicios.filter(
+    (s) => !terminoSrv || norm(String(s.name ?? "")).includes(terminoSrv) || String(s.id).includes(terminoSrv)
+  );
 
   const loadProductsAndSelection = useCallback(async () => {
     if (!service) return;
@@ -1729,7 +1731,6 @@ function AsignarPorServicio() {
       .catch(() => setCats([]));
   }, []);
 
-  useEffect(() => { searchServices(); }, [searchServices]);
   useEffect(() => { loadProductsAndSelection(); }, [loadProductsAndSelection]);
 
   // Texto + categoría + estado: los tres filtros se combinan y los botones de
@@ -1802,21 +1803,20 @@ function AsignarPorServicio() {
       <>
         <div className="toolbar">
           <input
-            className="input" value={qSrv} onChange={(e) => setQSrv(e.target.value)}
-            placeholder="Buscar servicio (mín. 2 letras)…" aria-label="Buscar servicio"
+            className="input" value={qSrv}
+            onChange={(e) => { setQSrv(e.target.value); setLimiteSrv(SERVICIOS_A_LA_VISTA); }}
+            placeholder="Buscar servicio por nombre o número…" aria-label="Buscar servicio"
           />
-          <button className="btn" onClick={searchServices} disabled={srvLoading}>
-            {srvLoading ? "Buscando…" : "Buscar"}
-          </button>
+          <span className="muted">{srvLoading ? "Cargando…" : `${srvResults.length} servicios`}</span>
         </div>
 
         {srvMsg && <div className="state">{srvMsg}</div>}
 
         <div className="list">
           {srvResults.length === 0 ? (
-            <div className="state">Sin resultados</div>
+            <div className="state">{srvLoading ? "Cargando…" : "Sin resultados"}</div>
           ) : (
-            srvResults.map((s) => (
+            srvResults.slice(0, limiteSrv).map((s) => (
               <div key={s.id} className="list-row">
                 <div className="nombre-largo">{s.name}</div>
                 <button className="pill" onClick={() => { setService({ id: s.id, name: s.name }); setStep("manage"); }}>
@@ -1824,6 +1824,11 @@ function AsignarPorServicio() {
                 </button>
               </div>
             ))
+          )}
+          {srvResults.length > limiteSrv && (
+            <button type="button" className="btn asig-mas" onClick={() => setLimiteSrv(limiteSrv + SERVICIOS_A_LA_VISTA)}>
+              Ver más (quedan {srvResults.length - limiteSrv})
+            </button>
           )}
         </div>
       </>
