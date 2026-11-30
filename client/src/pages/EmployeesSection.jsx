@@ -242,7 +242,7 @@ export default function EmployeesSection() {
 
         {/* ── Tabla de empleados ── */}
         <div className="table like">
-          <div className="t-head" style={{ gridTemplateColumns: "3rem 1fr 1fr 1fr 1fr 7rem 6rem", display:"grid" }}>
+          <div className="t-head emp-fila">
             <span>ID</span>
             <span>Nombre</span>
             <span>Email / Username</span>
@@ -268,13 +268,7 @@ export default function EmployeesSection() {
             return (
               <div
                 key={emp.id}
-                className="t-row"
-                style={{
-                  gridTemplateColumns: "3rem 1fr 1fr 1fr 1fr 7rem 6rem",
-                  display: "grid",
-                  alignItems: "center",
-                  opacity: emp.isActive ? 1 : 0.55,
-                }}
+                className={`t-row emp-fila ${emp.isActive ? "" : "fila-inactiva"}`}
               >
                 <span className="muted">{emp.id}</span>
 
@@ -313,8 +307,6 @@ export default function EmployeesSection() {
                     {b.label}
                   </span>
                 </span>
-
-                <span />
 
                 <span style={{ display: "flex", gap: "0.4rem", justifyContent: "flex-end" }}>
                   <button

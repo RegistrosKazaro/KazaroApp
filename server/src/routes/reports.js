@@ -199,9 +199,11 @@ function filtroItemsSinCategoriaSeparada(alias = "i") {
     if (!catCol) return { sql: "", params: [] };
 
     return {
-      sql: ` AND NOT EXISTS (
-        SELECT 1 FROM ${prod.table} pr_x
-        WHERE CAST(pr_x.${prod.idCol} AS TEXT) = CAST(${alias}.ProductoID AS TEXT)
+      // NOT IN y no NOT EXISTS: así la lista se arma una sola vez. Antes se
+      // recorría Productos por cada renglón y el informe tardaba 13 segundos.
+      sql: ` AND COALESCE(CAST(${alias}.ProductoID AS TEXT), '') NOT IN (
+        SELECT CAST(pr_x.${prod.idCol} AS TEXT) FROM ${prod.table} pr_x
+        WHERE pr_x.${prod.idCol} IS NOT NULL
           AND CAST(pr_x.${catCol} AS TEXT) IN (${ids.map(() => "?").join(",")})
       )`,
       params: ids,
@@ -886,7 +888,7 @@ function filtroItemsCategoria(alias, incluir) {
   const base = filtroItemsSinCategoriaSeparada(alias);
   if (!base.sql) return incluir ? { sql: " AND 1=0", params: [] } : { sql: "", params: [] };
   return incluir
-    ? { sql: base.sql.replace(" AND NOT EXISTS (", " AND EXISTS ("), params: base.params }
+    ? { sql: base.sql.replace(" NOT IN (", " IN ("), params: base.params }
     : base;
 }
 

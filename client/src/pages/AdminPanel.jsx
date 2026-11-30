@@ -6,6 +6,8 @@ import { useAuth } from "../hooks/useAuth";
 import useDebounced from "../hooks/useDebounced";
 import { normalizeText as norm } from "../utils/text";
 import { formatMoney, formatNumber, csvNumber } from "../utils/format";
+import ServiceBudgets from "./ServiceBudgets";
+import Informes from "./Informes";
 import "../styles/admin-panel.css";
 import "../styles/a11y.css";
 import EmployeesSection from "./EmployeesSection";
@@ -20,28 +22,6 @@ const API_BASE_URL =
 
 const money = formatMoney;
 
-const parseMoneyFlexible = (raw) => {
-  if (raw == null) return NaN;
-  let s = String(raw).trim().replace(/\s+/g, "");
-  if (s === "") return NaN;
-  s = s.replace(/[^\d.,-]/g, "");
-
-  const lastComma = s.lastIndexOf(",");
-  const lastDot = s.lastIndexOf(".");
-  const last = Math.max(lastComma, lastDot);
-
-  if (last === -1) {
-    s = s.replace(/[^\d-]/g, "");
-    return s ? Number(s) : NaN;
-  }
-
-  const intPart = s.slice(0, last).replace(/[^\d-]/g, "");
-  const decPart = s.slice(last + 1).replace(/[^\d]/g, "");
-  const normalized = `${intPart}.${decPart}`;
-
-  const num = Number(normalized);
-  return Number.isFinite(num) ? num : NaN;
-};
 
 const clampInt = (v, min = 0, max = Number.MAX_SAFE_INTEGER) =>
   Math.min(max, Math.max(min, parseInt(v ?? 0, 10) || 0));
@@ -62,6 +42,7 @@ function ProductsSection() {
   const [catsErr, setCatsErr] = useState("");
   const [catFilter, setCatFilter] = useState("");
   const [pagina, setPagina] = useState(1);
+  const [filtro, setFiltro] = useState("todos");
   const [newCatName, setNewCatName] = useState("");
   const [creatingCat, setCreatingCat] = useState(false);
   const [deletingCat, setDeletingCat] = useState(false);
@@ -169,11 +150,19 @@ function ProductsSection() {
     setPagina(1);
   }, [qDeb, catFilter]);
 
+  const FILTROS = [
+    ["todos", "Todos", () => true],
+    ["activos", "Activos", (r) => r.is_active !== 0],
+    ["sinStock", "Activos sin stock", (r) => r.is_active !== 0 && !(Number(r.stock) > 0)],
+    ["inactivos", "Inactivos", (r) => r.is_active === 0],
+  ];
+  const filtradas = rows.filter(FILTROS.find(([id]) => id === filtro)[2]);
+
   const POR_PAGINA = 100;
-  const totalPaginas = Math.max(1, Math.ceil(rows.length / POR_PAGINA));
+  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
   const paginaActual = Math.min(pagina, totalPaginas);
   const desde = (paginaActual - 1) * POR_PAGINA;
-  const visibles = rows.slice(desde, desde + POR_PAGINA);
+  const visibles = filtradas.slice(desde, desde + POR_PAGINA);
 
   const startNew = () => {
   setEditingId("__new__");
@@ -841,9 +830,24 @@ const onEdit = async (row) => {
         </div>
       )}
 
+      <div className="filtros-rapidos" role="group" aria-label="Filtros rápidos">
+        {FILTROS.map(([id, texto, cumple]) => (
+          <button
+            key={id}
+            type="button"
+            className="filtro-rapido"
+            aria-pressed={filtro === id}
+            onClick={() => { setFiltro(id); setPagina(1); }}
+          >
+            <strong>{rows.filter(cumple).length}</strong>
+            {texto}
+          </button>
+        ))}
+      </div>
+
       {loading ? (
         <div className="state">Cargando…</div>
-      ) : rows.length === 0 ? (
+      ) : filtradas.length === 0 ? (
         <div className="state">Sin resultados</div>
       ) : (
         <>
@@ -961,7 +965,7 @@ const onEdit = async (row) => {
         </div>
         <nav className="paginado" aria-label="Páginas de la lista de productos">
           <span className="paginado-info">
-            Mostrando {desde + 1}–{Math.min(desde + POR_PAGINA, rows.length)} de {rows.length}
+            Mostrando {desde + 1}–{Math.min(desde + POR_PAGINA, filtradas.length)} de {filtradas.length}
           </span>
           <button
             type="button"
@@ -1136,7 +1140,7 @@ function AssignServicesSection() {
                     <div className="nombre-largo">{s.name}</div>
                     <div>
                       {s.is_assigned ? (
-                        <span className="pill">Asignado</span>
+                        <span className="muted">Lo tiene {s.assigned_to || "otro supervisor"}</span>
                       ) : (
                         <button
                           className="pill"
@@ -1161,7 +1165,7 @@ function AssignServicesSection() {
               ) : (
                 assignments.map((a) => (
                   <div key={a.id} className="list-row">
-                    <div className="truncate">
+                    <div className="nombre-largo">
                       {a.service_name}{" "}
                       <span className="muted">ID: {a.ServicioID}</span>
                     </div>
@@ -2727,172 +2731,6 @@ function GruposInsumosSection() {
   );
 }
 
-function ServiceBudgetsSection() {
-  const [rows, setRows] = useState([]); 
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState("");
-  const [page, setPage] = useState(1);
-  const [drafts, setDrafts] = useState({});
-  const [savingIds, setSavingIds] = useState(new Set());
-
-  const PER_PAGE = 15;
-  const pageCount = Math.max(1, Math.ceil(rows.length / PER_PAGE));
-  const start = (page - 1) * PER_PAGE;
-  const current = rows.slice(start, start + PER_PAGE);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setErr("");
-    try {
-      const data = await api.get("/admin/service-budgets").then((r) => r.data || []);
-      setRows(Array.isArray(data) ? data : []);
-    } catch {
-      setErr("Error al cargar presupuestos");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const onSaveOne = async (row) => {
-    const rawBudget = drafts[row.id]?.budget ?? (row.budget ?? "");
-    const rawPct = drafts[row.id]?.maxPct ?? (row.maxPct ?? "");
-    const presupuesto = parseMoneyFlexible(rawBudget);
-    const maxPct = Number(rawPct);
-
-    if (!Number.isFinite(presupuesto) || presupuesto < 0) {
-      setErr("Presupuesto inválido");
-      return;
-    }
-    if (!Number.isFinite(maxPct) || maxPct <= 0) {
-      setErr("Porcentaje inválido");
-      return;
-    }
-
-    setSavingIds((s) => new Set(s).add(row.id));
-    setErr("");
-    try {
-      await api.put(`/admin/service-budgets/${row.id}`, { presupuesto, maxPct });
-      setRows((prev) =>
-        prev.map((it) =>
-          it.id === row.id ? { ...it, budget: presupuesto, maxPct } : it
-        )
-      );
-      setDrafts((d) => {
-        const n = { ...d };
-        delete n[row.id];
-        return n;
-      });
-    } catch {
-      setErr("No se pudo guardar");
-    } finally {
-      setSavingIds((s) => {
-        const n = new Set(s);
-        n.delete(row.id);
-        return n;
-      });
-    }
-  };
-
-  if (loading)
-    return (
-      <section className="srv-card">
-        <div className="state">Cargando…</div>
-      </section>
-    );
-
-  return (
-    <section className="srv-card" aria-labelledby="budgets-heading">
-      <div className="section-header">
-        <h3 id="budgets-heading">Presupuestos por servicio</h3>
-        {err && <div className="state error">{err}</div>}
-      </div>
-
-      <div className="list">
-        {current.map((row) => {
-          const saving = savingIds.has(row.id);
-          const draft = drafts[row.id] || {};
-          const value =
-            draft.budget ??
-            (row.budget == null ? "" : money(row.budget));
-          const pct = draft.maxPct ?? (row.maxPct ?? "");
-          return (
-            <div key={row.id} className="budget-item">
-              <div className="budget-title">
-                <div className="budget-name">{row.name}</div>
-                <div className="budget-id">ID: {row.id}</div>
-              </div>
-              <input
-                className="input"
-                type="text"
-                inputMode="decimal"
-                value={value}
-                onChange={(e) =>
-                  setDrafts((d) => ({
-                    ...d,
-                    [row.id]: { ...d[row.id], budget: e.target.value },
-                  }))
-                }
-                placeholder="$ 0,00"
-                style={{ width: 140 }}
-                aria-label={`Presupuesto para ${row.name}`}
-              />
-              <input
-                className="input"
-                type="number"
-                inputMode="decimal"
-                value={pct}
-                min="0"
-                step="0.1"
-                onChange={(e) =>
-                  setDrafts((d) => ({
-                    ...d,
-                    [row.id]: { ...d[row.id], maxPct: e.target.value },
-                  }))
-                }
-                placeholder="5"
-                style={{ width: 100 }}
-                aria-label={`Porcentaje máximo por pedido de ${row.name}`}
-              />
-              <button className="btn" onClick={() => onSaveOne(row)} disabled={saving}>
-                {saving ? "Guardando…" : "Guardar"}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="pager">
-        <button className="pill" onClick={() => setPage(1)} disabled={page <= 1}>
-          «
-        </button>
-        <button
-          className="pill"
-          onClick={() => setPage((p) => Math.max(1, p - 1))}
-          disabled={page <= 1}
-        >
-          Anterior
-        </button>
-        <span className="muted">
-          Página {page} / {pageCount}
-        </span>
-        <button
-          className="pill"
-          onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-          disabled={page >= pageCount}
-        >
-          Siguiente
-        </button>
-        <button className="pill" onClick={() => setPage(pageCount)} disabled={page >= pageCount}>
-          »
-        </button>
-      </div>
-    </section>
-  );
-}
 
 function FlexxusMatchSection() {
   const [rows, setRows] = useState([]);
@@ -2903,6 +2741,7 @@ function FlexxusMatchSection() {
   const [q, setQ] = useState("");
   const qDeb = useDebounced(q, 300);
   const [estado, setEstado] = useState("todos");
+  const [limite, setLimite] = useState(100);
 
   const ESTADO_LABELS = {
     ok: { label: "OK", color: "#166534", bg: "#dcfce7" },
@@ -3004,7 +2843,7 @@ function FlexxusMatchSection() {
             <div style={{ flex: 2 }}>Estado</div>
           </div>
 
-          {rows.map((r) => {
+          {rows.slice(0, limite).map((r) => {
             const est = ESTADO_LABELS[r.estado] || { label: r.estado, color: "#374151", bg: "#f3f4f6" };
             return (
               <div key={r.id} className="t-row" role="row">
@@ -3040,6 +2879,11 @@ function FlexxusMatchSection() {
               </div>
             );
           })}
+          {rows.length > limite && (
+            <button type="button" className="btn" style={{ margin: 12 }} onClick={() => setLimite(limite + 100)}>
+              Ver 100 más (quedan {rows.length - limite})
+            </button>
+          )}
         </div>
       )}
     </section>
@@ -4385,8 +4229,8 @@ const NAV_GROUPS = [
       { id: "orders",    label: "Pedidos" },
       { id: "control",   label: "Control de pedidos" },
       { id: "historial", label: "Historial" },
-      { to: "/admin/budgets", icon: "budgets", label: "Presupuestos" },
-      { to: "/reports",       icon: "reports", label: "Informes" },
+      { id: "budgets", label: "Presupuestos" },
+      { id: "reports", label: "Informes" },
     ],
   },
   {
@@ -4596,7 +4440,8 @@ export default function AdminPanel() {
           {tab === "serviceProducts" && <ServiceProductsSection />}
           {tab === "insumoGrupos" && <GruposInsumosSection />}
           {tab === "clasificar" && <ClasificarServiciosSection />}
-          {tab === "budgets" && <ServiceBudgetsSection />}
+          {tab === "budgets" && <ServiceBudgets />}
+          {tab === "reports" && <Informes />}
           {tab === "incomingStock" && <IncomingStockSection />}
           {tab === "massReassign" && <MassReassignServicesSection />}
           {tab === "orders" && <OrdersSection />}
