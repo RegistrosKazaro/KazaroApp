@@ -68,6 +68,7 @@ export async function leerStock(cliente, { desde = null } = {}) {
   return [...porArticulo.values()]
     .map((x) => ({
       code: String(x.CODIGOPARTICULAR ?? "").trim(),
+      articulo: String(x.CODIGOARTICULO ?? "").trim(),
       stock: stockEntero(x.STOCKREAL),
       // null no es cero: sin dato no hay que tocar el insumo.
       sinDato: x.STOCKREAL == null || !Number.isFinite(Number(x.STOCKREAL)),

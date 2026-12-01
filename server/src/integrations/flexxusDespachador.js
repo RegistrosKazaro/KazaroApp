@@ -115,8 +115,9 @@ export async function probarConexion(cliente) {
     return "sesión iniciada";
   });
   const deps = await paso("leer depósitos", async () => {
+    // limit -1 trae todos: sin eso son 50 de 853.
     // "true" y no 1: con activo=1 la API devuelve un solo depósito (probado 26/11/2026).
-    const r = await cliente.depositos({ activo: "true" });
+    const r = await cliente.depositos({ activo: "true", limit: -1 });
     const filas = Array.isArray(r) ? r : (r?.data ?? r?.rows ?? []);
     return `${filas.length} depósitos`;
   });

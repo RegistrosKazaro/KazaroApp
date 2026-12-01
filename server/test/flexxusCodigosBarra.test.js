@@ -200,20 +200,20 @@ test("pide una sola vez por codigo, aunque se repita entre insumos", async () =>
   const insumos = [
     { productId: 1, code: "004" }, { productId: 2, code: "4" }, { productId: 3, code: "1788" },
   ];
-  const { porCodigo } = await cb.traerDeFlexxus(cliente, insumos, { pausaMs: 0 });
-  assert.deepEqual(pedidos, ["4", "1788"], "004 y 4 son el mismo articulo");
+  const { porCodigo } = await cb.traerDeFlexxus(cliente, insumos, new Map([["4", "00019"], ["1788", "02001"]]), { pausaMs: 0 });
+  assert.deepEqual(pedidos, ["00019", "02001"], "004 y 4 son el mismo articulo, y se pide con el código interno");
   assert.equal(porCodigo.size, 2);
 });
 
 test("un articulo que no esta en Flexxus no es un fallo", async () => {
   const cliente = {
     codigosBarra: async (k) => {
-      if (k === "999") { const e = new Error("no existe"); e.status = 404; throw e; }
+      if (k === "i999") { const e = new Error("no existe"); e.status = 404; throw e; }
       return ["7790001234567"];
     },
   };
   const { porCodigo, fallados } = await cb.traerDeFlexxus(
-    cliente, [{ code: "004" }, { code: "999" }], { pausaMs: 0 });
+    cliente, [{ code: "004" }, { code: "999" }], new Map([["4", "i4"], ["999", "i999"]]), { pausaMs: 0 });
   assert.equal(fallados.length, 0, "un 404 es informacion, no un error");
   assert.equal(porCodigo.has("999"), false);
   assert.equal(porCodigo.get("4").length, 1);
@@ -222,12 +222,12 @@ test("un articulo que no esta en Flexxus no es un fallo", async () => {
 test("un articulo que falla no voltea la corrida entera", async () => {
   const cliente = {
     codigosBarra: async (k) => {
-      if (k === "4") throw new Error("se cayo el ERP");
+      if (k === "i4") throw new Error("se cayo el ERP");
       return ["7790001234567"];
     },
   };
   const { porCodigo, fallados } = await cb.traerDeFlexxus(
-    cliente, [{ code: "004" }, { code: "1788" }], { pausaMs: 0 });
+    cliente, [{ code: "004" }, { code: "1788" }], new Map([["4", "i4"], ["1788", "i1788"]]), { pausaMs: 0 });
   assert.equal(fallados.length, 1);
   assert.equal(fallados[0].codigo, "4");
   assert.equal(porCodigo.get("1788").length, 1, "el otro se trajo igual");
@@ -236,6 +236,24 @@ test("un articulo que falla no voltea la corrida entera", async () => {
 test("los insumos sin codigo no generan llamadas al ERP", async () => {
   let llamadas = 0;
   const cliente = { codigosBarra: async () => { llamadas += 1; return []; } };
-  await cb.traerDeFlexxus(cliente, [{ code: null }, { code: "" }, { code: "   " }], { pausaMs: 0 });
+  await cb.traerDeFlexxus(cliente, [{ code: null }, { code: "" }, { code: "   " }], new Map([["", "x"]]), { pausaMs: 0 });
   assert.equal(llamadas, 0);
+});
+
+// Probado contra la API el 01/12/2026: el 00582 de la app es, como código
+// interno de Flexxus, otro artículo (el 01287).
+test("nunca pregunta con el código de la app si no sabe cuál es el interno", async () => {
+  const pedidos = [];
+  const cliente = { codigosBarra: async (k) => { pedidos.push(k); return ["7790001234567"]; } };
+  const { porCodigo } = await cb.traerDeFlexxus(cliente, [{ code: "00582" }], new Map(), { pausaMs: 0 });
+  assert.deepEqual(pedidos, []);
+  assert.equal(porCodigo.size, 0);
+});
+
+test("un código particular repetido en Flexxus no se traduce", () => {
+  const m = cb.codigosInternos([
+    { code: "007", articulo: "00022" }, { code: "008", articulo: "00023" },
+    { code: "8", articulo: "00288" }, { code: "08", articulo: "00289" },
+  ]);
+  assert.deepEqual([...m], [["7", "00022"]]);
 });

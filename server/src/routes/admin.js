@@ -62,7 +62,7 @@ import { normalizeCode } from "../integrations/flexxusCore.js";
 import { ajustesPorProducto, corteUtc } from "../integrations/flexxusCargados.js";
 import * as codigosBarra from "../integrations/flexxusCodigosBarra.js";
 import { leerExcelFlexxus } from "../integrations/flexxusExcel.js";
-import { readAppProducts, applyStockSync, buildSyncReport, traerStockDeFlexxus, stockEntero } from "../integrations/flexxus.js";
+import { readAppProducts, applyStockSync, buildSyncReport, traerStockDeFlexxus, leerStock, stockEntero } from "../integrations/flexxus.js";
 
 
 const router = Router();
@@ -2962,7 +2962,8 @@ router.post("/flexxus/codigos-barra/preview", mustBeAdmin, async (req, res) => {
     const empresaId = req.user?.empresaId ?? 1;
     const insumos = codigosBarra.insumosDeLaApp(db, empresaId);
     const cliente = crearClienteFlexxus(cfg);
-    const { porCodigo, fallados } = await codigosBarra.traerDeFlexxus(cliente, insumos, { log: console });
+    const articulos = codigosBarra.codigosInternos(await leerStock(cliente));
+    const { porCodigo, fallados } = await codigosBarra.traerDeFlexxus(cliente, insumos, articulos, { log: console });
     const plan = codigosBarra.planificar(insumos, porCodigo);
 
     res.json({ ok: true, ...plan, fallados, consultados: porCodigo.size });
@@ -2986,7 +2987,8 @@ router.post("/flexxus/codigos-barra/aplicar", mustBeAdmin, async (req, res) => {
     const empresaId = req.user?.empresaId ?? 1;
     const insumos = codigosBarra.insumosDeLaApp(db, empresaId);
     const cliente = crearClienteFlexxus(cfg);
-    const { porCodigo, fallados } = await codigosBarra.traerDeFlexxus(cliente, insumos, { log: console });
+    const articulos = codigosBarra.codigosInternos(await leerStock(cliente));
+    const { porCodigo, fallados } = await codigosBarra.traerDeFlexxus(cliente, insumos, articulos, { log: console });
     const plan = codigosBarra.planificar(insumos, porCodigo);
     const r = codigosBarra.aplicar(db, plan, { empresaId });
 

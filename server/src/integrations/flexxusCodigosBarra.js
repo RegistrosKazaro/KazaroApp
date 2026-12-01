@@ -155,6 +155,19 @@ export function aplicar(db, plan, { empresaId = 1 } = {}) {
   return { ok: errores.length === 0, escritos, errores };
 }
 
+/** Código de la app → código interno de Flexxus. Los repetidos quedan afuera. */
+export function codigosInternos(filasDeStock) {
+  const mapa = new Map();
+  const dobles = new Set();
+  for (const f of filasDeStock) {
+    const k = normalizeCode(f.code);
+    if (mapa.has(k)) dobles.add(k);
+    mapa.set(k, f.articulo);
+  }
+  for (const k of dobles) mapa.delete(k);
+  return mapa;
+}
+
 /** Los insumos de la app que entran al cruce. */
 export function insumosDeLaApp(db, empresaId = 1) {
   return db.prepare(
@@ -174,9 +187,14 @@ export function insumosDeLaApp(db, empresaId = 1) {
  * pausa chica para no castigar al ERP, y un artículo que falle no voltea la
  * corrida entera.
  *
+ * Ese endpoint pide el código INTERNO (00022) y la app usa el particular (007).
+ * Son numeraciones distintas que se pisan: preguntar con el de la app puede
+ * traer el código de barras de otro artículo. `articulos` es la traducción.
+ *
+ * @param articulos Map<codigoNormalizado, codigoInterno> (ver codigosInternos)
  * @returns {{ porCodigo: Map, fallados: Array }}
  */
-export async function traerDeFlexxus(cliente, insumos, {
+export async function traerDeFlexxus(cliente, insumos, articulos, {
   pausaMs = 120, esperar = (ms) => new Promise((r) => setTimeout(r, ms)), log,
 } = {}) {
   const porCodigo = new Map();
@@ -186,8 +204,11 @@ export async function traerDeFlexxus(cliente, insumos, {
   const codigos = [...new Set(insumos.map((i) => normalizeCode(i.code)).filter(Boolean))];
 
   for (const k of codigos) {
+    // Sin código interno (o con el particular repetido) no se sabe cuál es.
+    const interno = articulos.get(k);
+    if (!interno) continue;
     try {
-      porCodigo.set(k, leerCodigos(await cliente.codigosBarra(k)));
+      porCodigo.set(k, leerCodigos(await cliente.codigosBarra(interno)));
     } catch (e) {
       // 404 = el artículo no está en Flexxus. No es un fallo: es información.
       if (Number(e?.status) === 404) continue;
