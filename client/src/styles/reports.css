@@ -247,8 +247,8 @@
 /* =========================================================
    Heatmap
    ========================================================= */
-.rp-heatmap { display: flex; align-items: flex-end; gap: 6px; height: 80px; padding: 4px 0; border-bottom: 1px solid var(--rp-border); margin: 6px 0 4px; }
-.rp-heatmap-cell { flex: 1; display: flex; flex-direction: column; align-items: center; font-size: 0.65rem; gap: 3px; }
+.rp-heatmap { display: flex; align-items: flex-end; gap: 6px; height: 110px; padding: 4px 0; border-bottom: 1px solid var(--rp-border); margin: 6px 0 4px; }
+.rp-heatmap-cell { flex: 1; height: 100%; justify-content: flex-end; display: flex; flex-direction: column; align-items: center; font-size: 0.65rem; gap: 3px; }
 .rp-heatmap-bar { width: 70%; border-radius: 4px 4px 0 0; transition: height 0.2s ease; min-height: 4px; }
 .rp-heatmap-label { color: #6b7280; font-weight: 600; }
 .rp-heatmap-val { color: #374151; font-variant-numeric: tabular-nums; }
@@ -683,7 +683,7 @@
   .reports-table tbody tr:hover td { background: transparent !important; }
 
   /* Gráficos */
-  .rp-daychart { height: 80px; }
+  .rp-daychart { height: 130px; }
   .rp-kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
   .rp-exec-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
 

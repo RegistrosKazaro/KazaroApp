@@ -87,7 +87,7 @@ function BarChartByDay({ data, valueKey = "pedidos" }) {
         const isAboveAvg = v > avg * 1.3;
         return (
           <div key={i} className="rp-daychart-col">
-            {v > 0 && <span className="rp-daychart-val">{valueKey === "monto" ? `${decimal(v / 1e6)} M` : v}</span>}
+            {v > 0 && <span className="rp-daychart-val">{valueKey === "monto" ? decimal(v / 1e6) : v}</span>}
             <div className="rp-daychart-track" title={`${d.day}: ${valueKey === "monto" ? niceCurrency(v) : niceNumber(v)}`}>
               <div className="rp-daychart-bar" style={{
                 height: `${h}%`,
@@ -287,7 +287,7 @@ function WeekdayHeatmap({ data }) {
         const intensity = avg / maxAvg;
         return (
           <div key={i} className="rp-heatmap-cell" title={`${dias[i]}: ${decimal(avg)} pedidos prom.`}>
-            <div className="rp-heatmap-bar" style={{ background: "var(--azul)", opacity: 0.2 + intensity * 0.8, height: `${Math.max(8, intensity * 100)}%` }} />
+            <div className="rp-heatmap-bar" style={{ background: "var(--azul)", opacity: 0.2 + intensity * 0.8, height: `${Math.max(6, intensity * 62)}%` }} />
             <span className="rp-heatmap-label">{dias[i]}</span>
             <span className="rp-heatmap-val">{avg > 0 ? decimal(avg) : "—"}</span>
           </div>
@@ -538,131 +538,6 @@ function ResumenEjecutivo({ summary, topUsed, topExpensive, supervisors, byServi
 }
 
 /* ================================================================
-   DEMO DATA
-   ================================================================ */
-const DEMO_MONTHLY = {
-  totals: { ordersCount: 42, itemsCount: 380, amount: 123456 },
-  top_services: [
-    { serviceId: "1", serviceName: "Oncología", pedidos: 14, qty: 180, amount: 65432 },
-    { serviceId: "2", serviceName: "Guardia", pedidos: 10, qty: 140, amount: 43210 },
-    { serviceId: "3", serviceName: "Terapia Intensiva", pedidos: 8, qty: 90, amount: 14800 },
-    { serviceId: "4", serviceName: "Cardiología", pedidos: 6, qty: 60, amount: 8000 },
-    { serviceId: "5", serviceName: "Pediatría", pedidos: 4, qty: 50, amount: 5400 },
-    { serviceId: "6", serviceName: "Cirugía", pedidos: 3, qty: 30, amount: 3200 },
-    { serviceId: "7", serviceName: "Neurología", pedidos: 2, qty: 20, amount: 2100 },
-  ],
-  top_products: [
-    { productId: 1, code: "GUA-001", name: "Guantes descartables", pedidos: 18, qty: 120, amount: 24000 },
-    { productId: 2, code: "BAR-010", name: "Barbijos quirúrgicos", pedidos: 15, qty: 95, amount: 19000 },
-    { productId: 3, code: "ALC-500", name: "Alcohol en gel 500ml", pedidos: 20, qty: 80, amount: 16000 },
-    { productId: 4, code: "JER-010", name: "Jeringas 10ml", pedidos: 12, qty: 70, amount: 14000 },
-    { productId: 5, code: "SUE-001", name: "Suero fisiológico", pedidos: 9, qty: 55, amount: 11000 },
-    { productId: 6, code: "CAN-002", name: "Cánulas nasales", pedidos: 7, qty: 40, amount: 8000 },
-    { productId: 7, code: "GAS-050", name: "Gasas estériles", pedidos: 6, qty: 35, amount: 5600 },
-    { productId: 8, code: "APA-100", name: "Apósitos 10x10", pedidos: 5, qty: 28, amount: 4200 },
-  ],
-  by_day: Array.from({ length: 28 }, (_, i) => ({
-    day: `2025-01-${String(i + 1).padStart(2, "0")}`,
-    pedidos: Math.max(0, Math.floor(Math.sin(i * 0.5) * 3 + Math.random() * 4 + 1)),
-    monto: Math.floor(Math.random() * 15000) + 2000,
-  })),
-  prev_totals: { ordersCount: 38, itemsCount: 310, amount: 98000 },
-};
-
-function buildDemoServiceReport(serviceId, serviceName) {
-  return {
-    service: { id: serviceId, name: serviceName, budget: 500000, utilization: 0.46 },
-    totals: { ordersCount: 10, itemsCount: 80, amount: 230000 },
-    top_products: [
-      { productId: 1, code: "GUA-001", name: "Guantes descartables", pedidos: 6, qty: 40, amount: 80000 },
-      { productId: 2, code: "BAR-010", name: "Barbijos quirúrgicos", pedidos: 4, qty: 25, amount: 50000 },
-      { productId: 3, code: "ALC-500", name: "Alcohol en gel", pedidos: 3, qty: 20, amount: 40000 },
-      { productId: 4, code: "JER-010", name: "Jeringas 10ml", pedidos: 3, qty: 18, amount: 32000 },
-      { productId: 5, code: "SUE-001", name: "Suero fisiológico", pedidos: 2, qty: 12, amount: 28000 },
-    ],
-    orders: [
-      { id: 101, fecha: "2025-01-03", total: 20000 },
-      { id: 102, fecha: "2025-01-05", total: 35000 },
-      { id: 103, fecha: "2025-01-09", total: 42000 },
-      { id: 104, fecha: "2025-01-14", total: 28000 },
-      { id: 105, fecha: "2025-01-19", total: 55000 },
-    ],
-    by_day: Array.from({ length: 20 }, (_, i) => ({
-      day: `2025-01-${String(i + 1).padStart(2, "0")}`,
-      pedidos: Math.floor(Math.random() * 3) + 1,
-      monto: Math.floor(Math.random() * 8000) + 1000,
-    })),
-  };
-}
-
-const DEMO_TRACEABILITY = {
-  ok: true,
-  summary: {
-    totalIncomingQty: 520,
-    totalIncomingAmount: 185000,
-    totalOutgoingQty: 380,
-    totalOutgoingAmount: 123456,
-    balanceQty: 140,
-    balanceAmount: 61544,
-  },
-  incoming: [
-    { productId: 1, code: "GUA-001", name: "Guantes descartables", qty: 200, unitPrice: 200, amount: 40000, stock: 120 },
-    { productId: 2, code: "BAR-010", name: "Barbijos quirúrgicos", qty: 180, unitPrice: 180, amount: 32400, stock: 95 },
-    { productId: 3, code: "ALC-500", name: "Alcohol en gel 500ml", qty: 80, unitPrice: 220, amount: 17600, stock: 45 },
-    { productId: 4, code: "JER-010", name: "Jeringas 10ml", qty: 60, unitPrice: 320, amount: 19200, stock: 70 },
-  ],
-  outgoing: [
-    { productId: 1, code: "GUA-001", name: "Guantes descartables", pedidos: 18, qty: 120, amount: 24000 },
-    { productId: 2, code: "BAR-010", name: "Barbijos quirúrgicos", pedidos: 15, qty: 95, amount: 19000 },
-    { productId: 3, code: "ALC-500", name: "Alcohol en gel 500ml", pedidos: 20, qty: 80, amount: 16000 },
-    { productId: 4, code: "JER-010", name: "Jeringas 10ml", pedidos: 12, qty: 70, amount: 14000 },
-    { productId: 5, code: "SUE-001", name: "Suero fisiológico", pedidos: 9, qty: 55, amount: 11000 },
-  ],
-  topUsed: [
-    { productId: 1, code: "GUA-001", name: "Guantes descartables", pedidos: 18, qty: 120, amount: 24000 },
-    { productId: 2, code: "BAR-010", name: "Barbijos quirúrgicos", pedidos: 15, qty: 95, amount: 19000 },
-    { productId: 3, code: "ALC-500", name: "Alcohol en gel 500ml", pedidos: 20, qty: 80, amount: 16000 },
-    { productId: 4, code: "JER-010", name: "Jeringas 10ml", pedidos: 12, qty: 70, amount: 14000 },
-    { productId: 5, code: "SUE-001", name: "Suero fisiológico", pedidos: 9, qty: 55, amount: 11000 },
-    { productId: 6, code: "CAN-002", name: "Cánulas nasales", pedidos: 7, qty: 40, amount: 8000 },
-    { productId: 7, code: "GAS-050", name: "Gasas estériles", pedidos: 6, qty: 35, amount: 5600 },
-    { productId: 8, code: "APA-100", name: "Apósitos 10x10", pedidos: 5, qty: 28, amount: 4200 },
-  ],
-  topExpensive: [
-    { productId: 4, code: "JER-010", name: "Jeringas 10ml", unitPrice: 320, stock: 70, totalSpentInPeriod: 14000, qtyOutInPeriod: 70 },
-    { productId: 2, code: "BAR-010", name: "Barbijos quirúrgicos", unitPrice: 260, stock: 95, totalSpentInPeriod: 19000, qtyOutInPeriod: 95 },
-    { productId: 3, code: "ALC-500", name: "Alcohol en gel 500ml", unitPrice: 220, stock: 45, totalSpentInPeriod: 16000, qtyOutInPeriod: 80 },
-    { productId: 1, code: "GUA-001", name: "Guantes descartables", unitPrice: 200, stock: 120, totalSpentInPeriod: 24000, qtyOutInPeriod: 120 },
-    { productId: 5, code: "SUE-001", name: "Suero fisiológico", unitPrice: 180, stock: 55, totalSpentInPeriod: 11000, qtyOutInPeriod: 55 },
-    { productId: 6, code: "CAN-002", name: "Cánulas nasales", unitPrice: 150, stock: 40, totalSpentInPeriod: 8000, qtyOutInPeriod: 40 },
-  ],
-  byService: [
-    { serviceId: "1", serviceName: "Oncología", pedidos: 14, qty: 180, amount: 65432, pctAmount: 46 },
-    { serviceId: "2", serviceName: "Guardia", pedidos: 10, qty: 140, amount: 43210, pctAmount: 30 },
-    { serviceId: "3", serviceName: "Terapia Intensiva", pedidos: 8, qty: 90, amount: 14800, pctAmount: 12 },
-    { serviceId: "4", serviceName: "Cardiología", pedidos: 6, qty: 60, amount: 8000, pctAmount: 7 },
-    { serviceId: "5", serviceName: "Pediatría", pedidos: 4, qty: 50, amount: 5400, pctAmount: 5 },
-  ],
-  supervisors: [
-    { employeeId: "10", employeeName: "Martínez, Ana", pedidos: 18, qty: 210, amount: 72000 },
-    { employeeId: "11", employeeName: "González, Carlos", pedidos: 14, qty: 160, amount: 54000 },
-    { employeeId: "12", employeeName: "López, María", pedidos: 10, qty: 110, amount: 38000 },
-    { employeeId: "13", employeeName: "Rodríguez, Juan", pedidos: 7, qty: 80, amount: 22000 },
-    { employeeId: "14", employeeName: "García, Laura", pedidos: 5, qty: 50, amount: 14000 },
-  ],
-  stockAlerts: [
-    { productId: 3, code: "ALC-500", name: "Alcohol en gel 500ml", stock: 45, unitPrice: 220 },
-    { productId: 6, code: "CAN-002", name: "Cánulas nasales", stock: 40, unitPrice: 150 },
-    { productId: 8, code: "APA-100", name: "Apósitos 10x10", stock: 28, unitPrice: 95 },
-  ],
-  observations: [
-    { product: "Barbijos quirúrgicos", type: "warn", text: "Lote recibido con fecha de vencimiento próxima (3 meses). Priorizar uso.", date: "2025-01-12" },
-    { product: "Alcohol en gel 500ml", type: "info", text: "Rendimiento normal. Sin observaciones de calidad.", date: "2025-01-15" },
-    { product: "General", type: "info", text: "Se registró demora en la entrega de los pedidos del servicio de Guardia en la segunda semana del mes.", date: "2025-01-18" },
-  ],
-};
-
-/* ================================================================
    COMPONENTE PRINCIPAL
    ================================================================ */
 export default function Reports() {
@@ -675,7 +550,6 @@ export default function Reports() {
   const [loadingMonthly, setLoadingMonthly] = useState(false);
   const [loadingService, setLoadingService] = useState(false);
   const [error, setError] = useState("");
-  const [demoMode, setDemoMode] = useState(false);
   const [monthlyView, setMonthlyView] = useState("resumen");
   const [yearly, setYearly] = useState(null);
   const [loadingYearly, setLoadingYearly] = useState(false);
@@ -698,7 +572,6 @@ export default function Reports() {
     async function fetchMonthly() {
       setLoadingMonthly(true); setError("");
       try {
-        if (demoMode) { if (alive) { setMonthly(DEMO_MONTHLY); setLoadingMonthly(false); } return; }
         const { data } = await api.get("/reports/monthly", { params: { year, month } });
         if (alive) setMonthly(data || null);
       } catch {
@@ -707,17 +580,13 @@ export default function Reports() {
     }
     fetchMonthly();
     return () => { alive = false; };
-  }, [year, month, demoMode]);
+  }, [year, month]);
 
   useEffect(() => {
     let alive = true;
     async function fetchForecast() {
       setLoadingForecast(true);
       try {
-        if (demoMode) {
-          if (alive) setForecast({ target: { year, month }, forecast: { ordersCount: 45, itemsCount: 420, amount: 140000 }, series: [], method: "WMA_3", weights: [0.5, 0.3, 0.2] });
-          return;
-        }
         let fy = year, fm = month + 1;
         if (fm > 12) { fm = 1; fy += 1; }
         const { data } = await api.get("/reports/forecast", { params: { year: fy, month: fm, serviceId: serviceId || undefined } });
@@ -729,24 +598,13 @@ export default function Reports() {
     }
     fetchForecast();
     return () => { alive = false; };
-  }, [year, month, serviceId, demoMode]);
+  }, [year, month, serviceId]);
 
   useEffect(() => {
     let alive = true;
     async function fetchYearly() {
       setLoadingYearly(true);
       try {
-        if (demoMode) {
-          const months = Array.from({ length: 12 }, (_, i) => ({
-            month: i + 1,
-            ordersCount: Math.floor(Math.random() * 80) + 20,
-            itemsCount: Math.floor(Math.random() * 900) + 200,
-            amount: Math.floor(Math.random() * 4500000) + 500000,
-          }));
-          const totals = months.reduce((a, m) => ({ ordersCount: a.ordersCount + m.ordersCount, itemsCount: a.itemsCount + m.itemsCount, amount: a.amount + m.amount }), { ordersCount: 0, itemsCount: 0, amount: 0 });
-          if (alive) setYearly({ year, months, totals, prev_year: null });
-          return;
-        }
         const { data } = await api.get("/reports/yearly", { params: { year, serviceId: serviceId || undefined } });
         if (alive) setYearly(data || null);
       } catch { if (alive) setYearly(null); }
@@ -754,7 +612,7 @@ export default function Reports() {
     }
     fetchYearly();
     return () => { alive = false; };
-  }, [year, serviceId, demoMode]);
+  }, [year, serviceId]);
 
   useEffect(() => {
     let alive = true;
@@ -762,11 +620,6 @@ export default function Reports() {
     async function fetchServiceReport() {
       setLoadingService(true);
       try {
-        if (demoMode) {
-          const name = services.find(s => String(s.id) === String(serviceId))?.name || String(serviceId);
-          if (alive) { setServiceReport(buildDemoServiceReport(serviceId, name)); setLoadingService(false); }
-          return;
-        }
         const { data } = await api.get(`/reports/service/${encodeURIComponent(serviceId)}`, { params: { year, month } });
         if (alive) setServiceReport(data || null);
       } catch { if (alive) setServiceReport(null); }
@@ -774,17 +627,13 @@ export default function Reports() {
     }
     fetchServiceReport();
     return () => { alive = false; };
-  }, [serviceId, year, month, demoMode, services]);
+  }, [serviceId, year, month]);
 
   useEffect(() => {
     let alive = true;
     async function fetchTraceability() {
       setLoadingTraceability(true);
       try {
-        if (demoMode) {
-          if (alive) setTraceability(DEMO_TRACEABILITY);
-          return;
-        }
         const { data } = await api.get("/reports/traceability", { params: { year, month, top: traceTopN } });
         if (alive) setTraceability(data || null);
       } catch (e) {
@@ -794,7 +643,7 @@ export default function Reports() {
     }
     fetchTraceability();
     return () => { alive = false; };
-  }, [year, month, traceTopN, demoMode]);
+  }, [year, month, traceTopN]);
 
   const monthLabel = useMemo(() => `${monthNameEs(month)} ${year}`, [year, month]);
 
@@ -1079,11 +928,6 @@ export default function Reports() {
           <Link className="inf-link no-print" to="/app/admin/admin?tab=reports">‹ Volver a Informes</Link>
           <h1>Informe clásico</h1>
           <p className="reports-page-subtitle">Pedidos ya contabilizados, sin uniformes (tienen su solapa), netos de devoluciones y de lo que quedó pendiente.</p>
-          {demoMode && <p className="state error">MODO DEMO: todos los números de esta pantalla son inventados.</p>}
-          <label className="no-print" style={{ display:"inline-flex", alignItems:"center", gap:"0.35rem", fontSize:"0.8rem", color:"#4b5563", marginTop:"0.4rem", userSelect:"none" }}>
-            <input type="checkbox" checked={demoMode} onChange={e => setDemoMode(e.target.checked)} style={{ width:14, height:14 }} />
-            Modo demo
-          </label>
           <p className="reports-print-meta print-only">Período: {monthLabel} · Servicio: {serviceId ? serviceNameSelected : "Todos"}</p>
         </div>
         <div className="reports-period-filters no-print">
@@ -1319,7 +1163,7 @@ export default function Reports() {
                 </div>
                 <div className="reports-two-columns" style={{ marginTop:"1.25rem" }}>
                   <div><h3 className="reports-subtitle">Pedidos por día</h3><BarChartByDay data={dias} /></div>
-                  <div><h3 className="reports-subtitle">Monto por día</h3><MoneyChartByDay data={dias} /></div>
+                  <div><h3 className="reports-subtitle">Monto por día (en millones)</h3><MoneyChartByDay data={dias} /></div>
                 </div>
                 <div style={{ marginTop:"1rem" }}>
                   <h3 className="reports-subtitle">Promedio por día de semana</h3>
@@ -1474,7 +1318,7 @@ export default function Reports() {
               <div style={{ marginTop:"1rem" }}>
                 <div className="reports-two-columns">
                   <div><h3 className="reports-subtitle">Pedidos por día</h3><BarChartByDay data={dias} /></div>
-                  <div><h3 className="reports-subtitle">Monto por día</h3><MoneyChartByDay data={dias} /></div>
+                  <div><h3 className="reports-subtitle">Monto por día (en millones)</h3><MoneyChartByDay data={dias} /></div>
                 </div>
                 <div style={{ marginTop:"1rem" }}>
                   <h3 className="reports-subtitle">Promedio por día de semana</h3>
@@ -2015,7 +1859,7 @@ export default function Reports() {
                     {sr.by_day?.length > 1 && (
                       <div className="reports-two-columns" style={{ marginTop:"1rem" }}>
                         <div><h3 className="reports-subtitle">Pedidos diarios</h3><BarChartByDay data={completarDias(sr.by_day, year, month)} /></div>
-                        <div><h3 className="reports-subtitle">Monto diario</h3><MoneyChartByDay data={completarDias(sr.by_day, year, month)} /></div>
+                        <div><h3 className="reports-subtitle">Monto diario (en millones)</h3><MoneyChartByDay data={completarDias(sr.by_day, year, month)} /></div>
                       </div>
                     )}
 

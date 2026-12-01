@@ -8,6 +8,7 @@ import { normalizeText as norm } from "../utils/text";
 import { formatMoney, formatNumber, csvNumber } from "../utils/format";
 import ServiceBudgets from "./ServiceBudgets";
 import Informes from "./Informes";
+import logoKazaro from "../assets/LogoHorizWhite.png";
 import "../styles/admin-panel.css";
 import "../styles/a11y.css";
 import EmployeesSection from "./EmployeesSection";
@@ -4317,6 +4318,7 @@ function InicioSection({ nombre, base, irA }) {
         <p className="portada-insignia">Insumos · Administración</p>
         <h3 id="inicio-titulo">Hola{nombre ? `, ${nombre}` : ""}</h3>
         <p>Inventario, servicios, pedidos e informes en un solo lugar. Elegí por dónde arrancar.</p>
+        <img className="portada-logo" src={logoKazaro} alt="" />
       </div>
 
       {NAV_VISIBLE.filter((g) => g.title !== "General").map((g) => (

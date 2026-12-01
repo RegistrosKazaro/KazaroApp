@@ -1,15 +1,15 @@
 /* =====================================================================
    identidad.css — el aspecto propio de Kazaró Insumos, encima de tema-360.
 
-   Tres cosas: las olas del login siguen adentro, las tarjetas y los estados
-   terminan en punta como la gota del logo, y el número de pedido se lee grande.
+   Tres cosas: círculos que se superponen en la barra y la portada, las tarjetas y
+   los estados terminan en punta como la gota del logo, y el número de pedido grande.
    Para volver al aspecto de 360 alcanza con borrar el import de App.jsx.
 
    :not(#x) le suma fuerza sin cambiar nada: le gana a tema-360 sin !important.
    ===================================================================== */
 
 .app.app:not(.app--pazar) {
-  --navy: #063a5e;
+  --navy: #06163a;
   --profundo: #084a7d;
   --barra-fin: #0f6aa8;
   --azul: #0b62a0;
@@ -24,11 +24,15 @@
   --tinta-2: #45616f;
   --tinta-3: #56707d;
   --foco: 0 0 0 3px rgb(26 147 180 / 35%);
-  --olas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 300' preserveAspectRatio='none'%3E%3Cpath d='M300 0C180 90 420 170 260 300H900V0Z' fill='%230f6aa8'/%3E%3Cpath d='M480 0C370 90 590 180 450 300H900V0Z' fill='%231580ac'/%3E%3Cpath d='M650 0C560 100 740 190 630 300H900V0Z' fill='%231a93b4'/%3E%3Cpath d='M800 0C730 100 860 200 780 300H900V0Z' fill='%233ecfd8'/%3E%3C/svg%3E");
+  --c1: rgb(17 114 193 / 30%);
+  --c2: rgb(34 150 190 / 26%);
+  --c3: rgb(90 190 150 / 34%);
 }
 
 .app.app.app--pazar {
-  --olas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 300' preserveAspectRatio='none'%3E%3Cpath d='M300 0C180 90 420 170 260 300H900V0Z' fill='%23236b44'/%3E%3Cpath d='M480 0C370 90 590 180 450 300H900V0Z' fill='%232d8653'/%3E%3Cpath d='M650 0C560 100 740 190 630 300H900V0Z' fill='%234d9c45'/%3E%3Cpath d='M800 0C730 100 860 200 780 300H900V0Z' fill='%237cb342'/%3E%3C/svg%3E");
+  --c1: rgb(45 134 83 / 42%);
+  --c2: rgb(79 174 120 / 28%);
+  --c3: rgb(150 200 80 / 34%);
 }
 
 .app.app {
@@ -36,10 +40,9 @@
   --letra-titulo: Urbanist, Figtree, "Segoe UI", Arial, sans-serif;
   --gota: 20px 20px 20px 4px;
   --gota-chica: 12px 12px 12px 3px;
-  --onda: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 14' preserveAspectRatio='none'%3E%3Cpath d='M0 0H1200V5C1000 18 820 -2 600 8S200 14 0 4Z'/%3E%3C/svg%3E");
 }
 
-/* ===== Barra: las olas del login, y el borde de abajo ondulado ===== */
+/* ===== Barra ===== */
 .app.app:not(#x) > .appbar {
   border: 0;
   border-image: none;
@@ -50,30 +53,17 @@
 .app.app > .appbar::before {
   content: "";
   position: absolute;
-  inset: 0 0 0 auto;
-  width: min(62%, 900px);
-  background: var(--olas) right / 100% 100% no-repeat;
-  pointer-events: none;
-}
-
-.app.app > .appbar::after {
-  content: "";
-  position: absolute;
-  inset: calc(100% - 1px) 0 auto;
-  height: 14px;
-  background: linear-gradient(90deg, var(--navy) 40%, var(--barra-fin) 60%, var(--acento));
-  -webkit-mask: var(--onda) center / 100% 100% no-repeat;
-  mask: var(--onda) center / 100% 100% no-repeat;
+  inset: 0;
+  background:
+    radial-gradient(circle at calc(100% - 70px) 150px, var(--c3) 0 170px, transparent 171px),
+    radial-gradient(circle at calc(100% - 250px) -60px, var(--c1) 0 210px, transparent 211px),
+    radial-gradient(circle at calc(100% - 420px) 190px, var(--c2) 0 190px, transparent 191px);
   pointer-events: none;
 }
 
 .app.app > .appbar > * {
   position: relative;
   z-index: 1;
-}
-
-.app.app .appmain {
-  padding-top: 14px;
 }
 
 .app.app:not(#x) .brand-textos strong {
@@ -85,17 +75,16 @@
   color: #d5e8f0;
 }
 
-/* Sobre las olas claras hace falta un fondo propio para leerse */
 .app.app:not(#x) .appbar .pill,
 .app.app:not(#x) .appbar .pill.danger {
   border-color: transparent !important;
   border-radius: var(--gota-chica);
-  background: color-mix(in srgb, var(--navy) 88%, transparent) !important;
+  background: rgb(255 255 255 / 13%) !important;
   color: #fff;
 }
 
 .app.app:not(#x) .appbar .pill:hover {
-  background: var(--navy) !important;
+  background: rgb(255 255 255 / 24%) !important;
 }
 
 .app.app:not(#x) .appbar .pill.active {
@@ -188,15 +177,30 @@
 }
 
 .app.app:not(#x) .portada::before {
-  inset: 0 0 0 auto;
-  width: 60%;
+  inset: 0;
+  width: auto;
   height: auto;
   border-radius: 0;
-  background: var(--olas) right / 100% 100% no-repeat;
+  background:
+    radial-gradient(circle at calc(100% - 65px) 250px, var(--c3) 0 185px, transparent 186px),
+    radial-gradient(circle at calc(100% - 130px) 30px, var(--c1) 0 260px, transparent 261px),
+    radial-gradient(circle at calc(100% - 385px) 320px, var(--c2) 0 220px, transparent 221px);
 }
 
 .app.app:not(#x) .portada::after,
 .app.app:not(#x) :is(.portada-insignia, .acceso-ir) {
+  display: none;
+}
+
+.app.app .portada .portada-logo {
+  position: absolute;
+  right: 44px;
+  bottom: 30px;
+  width: 190px;
+}
+
+/* El logo de Pazar ya está en la barra; el blanco es de Kazaro */
+.app.app--pazar .portada .portada-logo {
   display: none;
 }
 
@@ -205,7 +209,7 @@
   font-size: 2.5rem;
 }
 
-.app.app:not(#x) .portada p:last-child {
+.app.app:not(#x) .portada p:not(.portada-insignia) {
   max-width: 42ch;
   color: #e4f1f6;
 }
@@ -278,10 +282,6 @@
 }
 
 @media (max-width: 720px) {
-  .app.app > .appbar::before {
-    width: 55%;
-  }
-
   .app.app:not(#x) .appbar-right {
     position: absolute;
     z-index: 60;
@@ -294,11 +294,15 @@
   .app.app:not(#x) .nav-toggle {
     border-color: transparent;
     border-radius: var(--gota-chica);
-    background: var(--navy);
+    background: rgb(255 255 255 / 13%);
   }
 
-  .app.app:not(#x) .portada::before {
-    width: 14%;
+  .app.app .portada .portada-logo {
+    position: relative;
+    inset: auto;
+    display: block;
+    width: 130px;
+    margin-top: 18px;
   }
 
   .app.app:not(#x) .appmain .portada h3 {
@@ -307,8 +311,53 @@
 }
 
 @media print {
-  .app.app .appmain {
+  /* El fondo oscuro de la página se veía al terminar la última hoja */
+  html:has(.reports-page),
+  html:has(.reports-page) :is(body, #root) {
+    height: auto !important;
+    min-height: 0 !important;
+    background: #fff !important;
+    color-scheme: light;
+  }
+
+  .app.app:not(#x) .appmain .reports-page .rp-kpi-row:not(#rp-section-kpis) {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important;
+  }
+
+  .app.app:not(#x) .appmain .reports-page .rp-kpi-row .rp-delta-badge {
+    flex-wrap: wrap;
+  }
+
+  .app.app:not(#x) .appmain .reports-page .rp-yearchart-bar {
+    background: var(--azul);
+  }
+
+  .app.app:not(#x),
+  .app.app:not(#x) .appmain,
+  .app.app:not(#x) .admin-panel {
     padding-top: 0;
+    background: #fff !important;
+  }
+
+  .app.app:not(#x) .appmain .reports-page .reports-summary-card--main {
+    border: 2px solid var(--profundo) !important;
+    background: #fff !important;
+  }
+
+  .app.app:not(#x) .appmain .reports-page .reports-summary-card--main :is(.reports-summary-label, .reports-summary-value, .reports-summary-sub) {
+    color: var(--profundo) !important;
+  }
+
+  .app.app:not(#x) .appmain .reports-page :is(.reports-section, .reports-table-wrapper) {
+    border-radius: 0 !important;
+  }
+
+  .app.app:not(#x) .appmain .reports-page .reports-summary-card {
+    border-radius: 8px !important;
+  }
+
+  .app.app:not(#x) .appmain .reports-page :is(.rp-pareto-acum, .rp-top-row-val-label, .rp-top-row-code, .rp-hbarchart-pct) {
+    color: #555;
   }
 }
 

@@ -365,53 +365,35 @@ function wma(series, key, weights) {
   return series.reduce((acc, s, i) => acc + Number(s[key] || 0) * w[i], 0);
 }
 
-// Totales de un rango, calculados a nivel ÍTEM (igual que /monthly) para que el
-// anual y el general den lo mismo. Con un servicio puntual no se excluyen ni
-// depósitos ni Uniformes: se quiere ver todo lo de ese servicio.
-function totalsForRange(start, end, serviceId, empresaId) {
+// Totales por mes argentino, a nivel ÍTEM (igual que /monthly) para que el anual
+// y el general den lo mismo. Con un servicio puntual no se excluyen ni depósitos
+// ni Uniformes: se quiere ver todo lo de ese servicio. En una sola pasada: mes
+// por mes recorría todos los pedidos 24 veces y frenaba la app más de un segundo.
+function totalesPorMes(start, end, serviceId, empresaId) {
   const hasService = String(serviceId ?? "").trim() !== "";
-  const efP = empresaFilter("Pedidos", empresaId, "p");
-
-  const { sqlExclusions, params: exclusionParams } = hasService
-    ? { sqlExclusions: "", params: [] }
-    : buildGeneralReportFilter();
-  const { sql: sinCat, params: catParams } = hasService
-    ? { sql: "", params: [] }
-    : filtroItemsSinCategoriaSeparada("i");
-
-  const filtroServicio = hasService ? `AND CAST(p.ServicioID AS TEXT) = CAST(? AS TEXT)` : "";
-  const params = hasService
-    ? [start, end, serviceId]
-    : [start, end, ...exclusionParams, ...catParams];
-
-  const r = db.prepare(`
-    SELECT COUNT(DISTINCT p.PedidoID) AS ordersCount,
-           COALESCE(SUM(i.Cantidad),0) AS itemsCount,
-           COALESCE(SUM(i.Subtotal),0) AS amount
+  const { sqlExclusions, params } = hasService ? { sqlExclusions: "", params: [] } : buildGeneralReportFilter();
+  const cat = hasService ? { sql: "", params: [] } : filtroItemsSinCategoriaSeparada("i");
+  const rows = db.prepare(`
+    SELECT strftime('%Y-%m', datetime(p.Fecha,'-3 hours')) AS mes, COUNT(DISTINCT p.PedidoID) AS ordersCount,
+           COALESCE(SUM(i.Cantidad),0) AS itemsCount, COALESCE(SUM(i.Subtotal),0) AS amount
     FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
-    WHERE p.Fecha >= ? AND p.Fecha < ? ${filtroServicio} ${efP} ${sqlExclusions} ${sinCat} AND i.Cantidad > 0
-  `).get(...params) || {};
-
-  return {
-    ordersCount: Number(r.ordersCount || 0),
-    itemsCount: Number(r.itemsCount || 0),
-    amount: Number(r.amount || 0),
-  };
+    WHERE p.Fecha >= ? AND p.Fecha < ? ${hasService ? "AND CAST(p.ServicioID AS TEXT) = CAST(? AS TEXT)" : ""}
+      ${empresaFilter("Pedidos", empresaId, "p")} ${sqlExclusions} ${cat.sql} AND i.Cantidad > 0
+    GROUP BY mes
+  `).all(start, end, ...(hasService ? [serviceId] : []), ...params, ...cat.params);
+  const porMes = new Map(rows.map(({ mes, ...tot }) => [mes, tot]));
+  return (year, month) => porMes.get(`${year}-${String(month).padStart(2, "0")}`) || { ordersCount: 0, itemsCount: 0, amount: 0 };
 }
 
-function yearlySummary(year, serviceId, empresaId, tope = "9999") {
-  const months = Array.from({ length: 12 }, (_, i) => {
-    const month = i + 1;
-    const range = monthRange(year, month);
-    const hasta = range.end < tope ? range.end : tope;
-    return { month, ...totalsForRange(range.start, hasta, serviceId, empresaId) };
-  });
-  const totals = months.reduce((acc, row) => ({
-    ordersCount: acc.ordersCount + Number(row.ordersCount || 0),
-    itemsCount: acc.itemsCount + Number(row.itemsCount || 0),
-    amount: acc.amount + Number(row.amount || 0),
-  }), { ordersCount: 0, itemsCount: 0, amount: 0 });
-  return { year, months, totals };
+/** Un año y el anterior. `tope` corta el anterior cuando el año está en curso. */
+function dosAnios(year, serviceId, empresaId, tope) {
+  const delAnio = (y, hasta) => {
+    const del = totalesPorMes(monthRange(y, 1).start, hasta, serviceId, empresaId);
+    const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, ...del(y, i + 1) }));
+    const suma = (k) => months.reduce((a, m) => a + m[k], 0);
+    return { year: y, months, totals: { ordersCount: suma("ordersCount"), itemsCount: suma("itemsCount"), amount: suma("amount") } };
+  };
+  return { ...delAnio(year, monthRange(year, 12).end), prev_year: delAnio(year - 1, tope || monthRange(year, 1).start) };
 }
 
 /* ======================= ANUAL ======================= */
@@ -423,12 +405,11 @@ router.get("/yearly", mustBeAdmin, (req, res) => {
 
     if (!Number.isInteger(year) || year < 2000 || year > 2100) return res.status(400).json({ error: "Parámetro inválido: year" });
 
-    const current = yearlySummary(year, serviceId, empresaId);
     // Con el año en curso, se compara contra el mismo tramo del año pasado.
     const ahora = ahoraUtc();
     const enCurso = ahora < monthRange(year, 12).end;
-    const previous = yearlySummary(year - 1, serviceId, empresaId, enCurso ? `${year - 1}${ahora.slice(4)}` : undefined);
-    return res.json({ ok: true, ...current, serviceId: serviceId || null, prev_year: previous, en_curso: enCurso });
+    const anios = dosAnios(year, serviceId, empresaId, enCurso ? `${year - 1}${ahora.slice(4)}` : null);
+    return res.json({ ok: true, ...anios, serviceId: serviceId || null, en_curso: enCurso });
   } catch (e) {
     console.error("[reports] GET /yearly error:", e);
     return res.status(500).json({ error: "No se pudo generar el informe anual" });
@@ -451,16 +432,12 @@ router.get("/forecast", mustBeAdmin, (req, res) => {
     const cerrado = (n) => { const m = shiftMonth(year, month, -n); return monthRange(m.year, m.month).end <= ahoraUtc(); };
     while (atras < 24 && !cerrado(atras)) atras += 1;
     const [p1, p2, p3] = [0, 1, 2].map((n) => shiftMonth(year, month, -atras - n));
-    const r1 = monthRange(p1.year, p1.month), r2 = monthRange(p2.year, p2.month), r3 = monthRange(p3.year, p3.month);
-
-    const s1 = totalsForRange(r1.start, r1.end, serviceId, empresaId);
-    const s2 = totalsForRange(r2.start, r2.end, serviceId, empresaId);
-    const s3 = totalsForRange(r3.start, r3.end, serviceId, empresaId);
+    const del = totalesPorMes(monthRange(p3.year, p3.month).start, monthRange(p1.year, p1.month).end, serviceId, empresaId);
 
     const series = [
-      { year: p1.year, month: p1.month, ...s1 },
-      { year: p2.year, month: p2.month, ...s2 },
-      { year: p3.year, month: p3.month, ...s3 },
+      { year: p1.year, month: p1.month, ...del(p1.year, p1.month) },
+      { year: p2.year, month: p2.month, ...del(p2.year, p2.month) },
+      { year: p3.year, month: p3.month, ...del(p3.year, p3.month) },
     ].filter(x => x.ordersCount || x.itemsCount || x.amount);
 
     const forecast = series.length

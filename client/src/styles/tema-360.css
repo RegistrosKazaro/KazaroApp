@@ -562,7 +562,7 @@
   font-weight: 800;
 }
 
-.app.app .portada p:last-child {
+.app.app .portada p:not(.portada-insignia) {
   max-width: 520px;
   margin: 0;
   color: #dbe8f5;
@@ -1229,7 +1229,7 @@
 }
 
 /* ===== Informe clásico =====
-   Sólo en pantalla: el PDF usa los estilos de impresión de reports.css.
+   Sólo en pantalla: el PDF tiene sus reglas más abajo y en reports.css.
    Sin color-mix acá: html2canvas (Imagen PNG) no lo entiende. */
 @media screen {
   .app.app .appmain .reports-page {
@@ -1403,5 +1403,172 @@
 
   .app.app .appmain .reports-page .rp-view-tabs .pill {
     flex: none;
+  }
+}
+
+/* ===== Informe clásico en PDF =====
+   Con break-inside: avoid la sección entera no entraba en la primera hoja y la
+   dejaba en blanco; y las tablas más anchas que el papel salían cortadas. */
+@media print {
+  .app.app:has(.reports-page),
+  .app.app:has(.reports-page) .appmain {
+    margin: 0;
+    padding: 0;
+    background: #fff;
+  }
+
+  .app.app .appmain .reports-page {
+    padding: 0;
+    font-size: 9.5pt;
+  }
+
+  .app.app .appmain .reports-page .reports-page-header {
+    margin-bottom: 8px;
+  }
+
+  .app.app .appmain .reports-page .reports-page-subtitle,
+  .app.app .appmain .reports-page .reports-print-meta {
+    font-size: 9pt;
+    color: #444;
+  }
+
+  .app.app .appmain .reports-page .reports-section {
+    break-inside: auto;
+    page-break-inside: auto;
+    margin: 0 0 12px;
+    padding: 0;
+    border: 0;
+  }
+
+  .app.app .appmain .reports-page .reports-section-header {
+    margin-bottom: 8px;
+    padding-bottom: 4px;
+  }
+
+  .app.app .appmain .reports-page #rp-section-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px;
+  }
+
+  .app.app .appmain .reports-page .reports-summary-card {
+    padding: 8px 10px;
+  }
+
+  .app.app .appmain .reports-page .reports-summary-value {
+    font-size: 13pt !important;
+  }
+
+  .app.app .appmain .reports-page .reports-summary-card--main svg,
+  .app.app .appmain .reports-page .reports-summary-card--main svg + span {
+    display: none;
+  }
+
+  .app.app .appmain .reports-page :is(h2, h3) {
+    break-after: avoid;
+    font-size: 12pt;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-metric-card, .rp-exec-item, .rp-top-row, .rp-hbarchart-row, .rp-pareto-detail-row, .rp-concentration, .rp-daychart, .rp-heatmap, .rp-yearchart, .rp-pie, .reports-table tr) {
+    break-inside: avoid;
+  }
+
+  .app.app .appmain .reports-page .rp-metric-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .app.app .appmain .reports-page :is(.rp-metric-icon, .rp-exec-item-icon, .rp-exec-summary-icon, .rp-trace-kpi-icon, .rp-balance-side-icon, .rp-pareto-section-icon, .rp-relevant-icon) {
+    display: none;
+  }
+
+  .app.app .appmain .reports-page .rp-pie {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .app.app .appmain .reports-page .rp-pie-name {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .app.app .appmain .reports-page .rp-hbarchart-row {
+    grid-template-columns: 300px 1fr 110px;
+    font-size: 8pt;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-hbarchart-name, .rp-top-row-name, .rp-pareto-detail-name, .rp-exec-item-value--name) {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-pareto-item-pct, .rp-top-val-highlight) {
+    color: var(--azul) !important;
+  }
+
+  .app.app .appmain .reports-page .reports-table-wrapper {
+    border: 0;
+  }
+
+  .app.app .appmain .reports-page .reports-table {
+    font-size: 8pt;
+  }
+
+  .app.app .appmain .reports-page .reports-table thead {
+    position: static;
+    display: table-header-group;
+  }
+
+  .app.app .appmain .reports-page .reports-table :is(th, td) {
+    padding: 3px 5px;
+    white-space: normal;
+  }
+
+  .app.app .appmain .reports-page .reports-table .numeric {
+    white-space: nowrap;
+  }
+
+  .app.app .appmain .reports-page .reports-table th.numeric {
+    white-space: normal;
+  }
+
+  /* El detalle 80/20 en PDF lleva los importes, no la barra */
+  .app.app .appmain .reports-page .rp-pareto-detail-row {
+    grid-template-columns: 34px 1fr auto;
+    padding: 3px 8px;
+    border-color: #ddd;
+    background: #fff;
+  }
+
+  .app.app .appmain .reports-page .rp-pareto-detail-bar-wrap {
+    display: none;
+  }
+
+  .app.app .appmain .reports-page .rp-pareto-detail-nums {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .app.app .appmain .reports-page .rp-pareto-detail-table {
+    gap: 3px;
+    padding: 8px 0;
+  }
+
+  .app.app .appmain .reports-page .rp-pareto-section {
+    border: 0;
+    background: #fff !important;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-pareto-section-header, .rp-pareto-detail-footer, .reports-insight, .rp-exec-summary, .rp-exec-item, .rp-metric-card--highlight, .rp-concentration) {
+    border-color: #ddd !important;
+    background: #fff !important;
+    color: #16264b !important;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-pareto-section-title, .rp-pareto-section-sub, .rp-pareto-detail-pct-badge, .rp-exec-summary-title, .rp-exec-summary-sub) {
+    border-color: #ddd;
+    background: none;
+    color: #16264b;
   }
 }
