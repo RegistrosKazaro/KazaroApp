@@ -6,6 +6,7 @@
 //   real     pisa el stock de la app con el de Flexxus.
 // FLEXXUS_SYNC_MINUTOS: cada cuánto (15 si no se dice nada, mínimo 5).
 //
+// FLEXXUS_SYNC_AVISAR: a qué correo avisar si deja de sincronizar.
 // FLEXXUS_SYNC_CORTE: desde cuándo se controla qué movimientos están cargados en
 //   Flexxus (ver flexxusCargados.js). Sin esa fecha el modo real no arranca.
 //
@@ -15,6 +16,7 @@ import { configDesdeEnv, crearClienteFlexxus } from "../integrations/flexxusClie
 import { leerStock, normalizeCode, readAppProducts } from "../integrations/flexxus.js";
 import { ajustesPorProducto, corteUtc, ensureTablasCargados } from "../integrations/flexxusCargados.js";
 import { cruceDeStock } from "../routes/admin.js";
+import { sendMail } from "./mailer.js";
 
 const MIN = 60 * 1000;
 // Se vuelve a pedir un rato ya leído: cubre relojes corridos y lo que se grabó
@@ -65,25 +67,38 @@ export function crearSincronizacion({
 
   const idDe = () => new Map(productos().map((p) => [normalizeCode(p.code), Number(p.productId)]));
 
-  function porRecalcular(filas, ajustes, esCompleta, dobles) {
-    if (esCompleta) return [];
+  const guardados = () => new Map(
+    db.prepare("SELECT producto_id AS id, stock FROM flexxus_stock").all().map((g) => [g.id, g.stock]));
+
+  // Flexxus manda: si el stock de la app no es el que corresponde (se tildó un
+  // movimiento, entró un ingreso, alguien lo cambió a mano) se corrige con lo
+  // último que dijo Flexxus, aunque el artículo no venga en esta lectura.
+  function porRecalcular(filas, ajustes, dobles) {
     const yaLeidas = new Set(filas.map((f) => normalizeCode(f.code)));
-    const guardado = new Map(db.prepare("SELECT producto_id, stock, ajuste FROM flexxus_stock").all().map((g) => [g.producto_id, g]));
+    const conocido = guardados();
     return productos().flatMap((p) => {
-      const g = guardado.get(Number(p.productId)), k = normalizeCode(p.code);
-      if (!g || yaLeidas.has(k) || dobles.has(k) || g.ajuste === (ajustes.get(Number(p.productId)) ?? 0)) return [];
-      return [{ code: p.code, stock: g.stock }];
+      const id = Number(p.productId), k = normalizeCode(p.code), flexxus = conocido.get(id);
+      if (flexxus === undefined || yaLeidas.has(k) || dobles.has(k)) return [];
+      return Math.max(0, flexxus - (ajustes.get(id) ?? 0)) === Number(p.stock) ? [] : [{ code: p.code, stock: flexxus }];
     });
   }
 
-  function recordar(filas, ajustes, aplicado) {
-    const ids = idDe();
-    const up = db.prepare(`INSERT INTO flexxus_stock (producto_id, stock, ajuste) VALUES (?,?,?)
-      ON CONFLICT(producto_id) DO UPDATE SET stock = excluded.stock, ajuste = excluded.ajuste`);
+  /** Cambiaron en Flexxus sin cambiar la fecha: la lectura parcial no los vio. */
+  function noAvisados(filas, ids, limite) {
+    const conocido = guardados();
+    return filas.filter((f) => {
+      const antes = conocido.get(ids.get(normalizeCode(f.code)));
+      return antes !== undefined && antes !== f.stock && f.modificado < limite;
+    }).map((f) => f.code);
+  }
+
+  function recordar(filas, ids) {
+    const up = db.prepare(`INSERT INTO flexxus_stock (producto_id, stock) VALUES (?,?)
+      ON CONFLICT(producto_id) DO UPDATE SET stock = excluded.stock`);
     db.transaction(() => {
       for (const f of filas) {
         const id = ids.get(normalizeCode(f.code));
-        if (id) up.run(id, f.stock, aplicado ? ajustes.get(id) ?? 0 : 0);
+        if (id) up.run(id, f.stock);
       }
     })();
   }
@@ -107,12 +122,12 @@ export function crearSincronizacion({
       const freno = motivoParaFrenar(leidas, previo, inicio);
       if (freno) throw new Error(`no se sincroniza: ${freno}`);
     }
-    // Un movimiento tildado (o un pedido retirado) cambia la cuenta aunque el
-    // artículo no se haya modificado en Flexxus: se recalcula con lo último leído.
     const ajustes = corte() ? ajustesPorProducto(db, corte()) : new Map();
-    const todas = [...filas, ...porRecalcular(filas, ajustes, completa, doblesAhora)];
+    const ids = idDe();
+    const perdidos = completa && desde !== null ? noAvisados(filas, ids, horaArg(desde - SOLAPE)) : [];
+    const todas = aplicar ? [...filas, ...porRecalcular(filas, ajustes, doblesAhora)] : filas;
     if (todas.length) r = cruce(todas, aplicar);
-    if (aplicar || completa) recordar(todas, ajustes, aplicar);
+    recordar(filas, ids);
 
     // Sólo se avanza si todo salió bien: si algo falló, la próxima vuelve a pedirlo.
     desde = inicio;
@@ -120,6 +135,7 @@ export function crearSincronizacion({
     return {
       completa, leidas: leidas.length, omitidos: leidas.length - filas.length,
       cambiarian: r.cambios.length, aplicados: r.aplicados, aCero: r.enCero.length,
+      noAvisados: perdidos,
     };
   };
 }
@@ -128,6 +144,32 @@ export function crearSincronizacion({
 function limpiarRegistro() {
   db.prepare(`DELETE FROM flexxus_sync_log WHERE created_at < datetime('now','-30 days')
               AND id NOT IN (SELECT id FROM flexxus_sync_log ORDER BY id LIMIT 20)`).run();
+}
+
+// Cuatro corridas seguidas mal (una hora): ya no es un corte pasajero.
+const FALLAS_PARA_AVISAR = 4;
+
+/** Avisa una vez cuando se cae y una cuando vuelve: nunca un mail por corrida. */
+export function crearAviso({ para, enviar = sendMail }) {
+  let fallas = 0, avisado = false;
+  const mandar = async (subject, text) => {
+    if (!para) return;
+    try {
+      await enviar({ to: para, subject, text, html: `<p>${text}</p>`, entityType: "flexxus_stock", entityId: "sync", empresaId: 1, exclusive: true });
+    } catch (e) { console.warn("[flexxus stock] no se pudo avisar:", e?.message || e); }
+  };
+  return {
+    async falla(motivo) {
+      fallas += 1;
+      if (avisado || fallas < FALLAS_PARA_AVISAR) return;
+      avisado = true;
+      await mandar("Flexxus: el stock dejó de sincronizarse", `Van ${fallas} intentos fallidos. Motivo: ${motivo}`);
+    },
+    async bien() {
+      if (avisado) await mandar("Flexxus: el stock volvió a sincronizarse", "La última corrida salió bien.");
+      fallas = 0; avisado = false;
+    },
+  };
 }
 
 export function startFlexxusStockJob(env = process.env) {
@@ -148,15 +190,22 @@ export function startFlexxusStockJob(env = process.env) {
     cliente: crearClienteFlexxus({ ...cfg, timeoutMs: 90000 }), aplicar: modo === "real",
   });
 
+  const aviso = crearAviso({ para: String(env.FLEXXUS_SYNC_AVISAR ?? "").trim() });
+
   // setTimeout al terminar, y no setInterval: nunca hay dos corridas a la vez.
   const vuelta = async () => {
     try {
       const r = await paso();
       console.log(`[flexxus stock] (${modo}) ${r.completa ? "completa" : "parcial"}: ${r.leidas} leídos, ` +
         `${r.cambiarian} con diferencia, ${r.aplicados} aplicados, ${r.omitidos} omitidos`);
+      if (r.noAvisados.length) {
+        console.warn(`[flexxus stock] cambiaron sin avisar por fecha: ${r.noAvisados.join(", ")}`);
+      }
       if (r.completa) limpiarRegistro();
+      await aviso.bien();
     } catch (e) {
       console.error(`[flexxus stock] (${modo}) ${e?.message || e}`);
+      await aviso.falla(e?.message || e);
     }
     setTimeout(vuelta, minutos * MIN).unref?.();
   };

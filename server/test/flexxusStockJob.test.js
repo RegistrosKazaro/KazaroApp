@@ -17,6 +17,7 @@ before(async () => {
   process.env.DB_PATH = tmp;
   ({ db } = await import("../src/db.js"));
   job = await import("../src/utils/flexxusStockJob.js");
+  (await import("../src/integrations/flexxusCargados.js")).ensureTablasCargados(db);
   flexxus = await import("../src/integrations/flexxus.js");
   db.prepare("UPDATE Productos SET is_active = 0").run();
 });
@@ -29,6 +30,7 @@ after(() => {
 beforeEach(() => {
   if (!hayBase) return;
   db.prepare("DELETE FROM Productos WHERE ProductName LIKE 'FXJOB%'").run();
+  db.prepare("DELETE FROM flexxus_stock").run();
   const cat = db.prepare("SELECT CategoriaID id FROM Categorias WHERE lower(CategoriaNombre) NOT LIKE '%uniforme%' LIMIT 1").get()?.id ?? 1;
   ids = {};
   for (const [c, stock, empresa] of [["9001", 10, 1], ["9002", 20, 1], ["9003", 30, 1], ["9004", 40, 1], ["9001", 77, 2]]) {
@@ -93,13 +95,12 @@ t("después pide sólo lo modificado, en hora argentina y con solape, y no toca 
   const s = servidor(BASE());
   const paso = crear(s, { reloj: () => ahora });
   await paso();
-  db.prepare("UPDATE Productos SET Stock = 5 WHERE ProductID = ?").run(ids["1-9003"]);
   ahora += 15 * 60000;
   s.data = [art("9001", 99)];
   const r = await paso();
   assert.equal(r.completa, false);
   assert.equal(s.pedidos.at(-1).fechamodificacion, "2026-12-01 11:30:00");
-  assert.deepEqual([stock("1-9001"), stock("1-9003")], [99, 5]);
+  assert.deepEqual([stock("1-9001"), stock("1-9003")], [99, 33]);
 });
 
 t("sin novedades no hace nada", async () => {
@@ -107,7 +108,7 @@ t("sin novedades no hace nada", async () => {
   const paso = crear(s);
   await paso();
   s.data = [];
-  assert.deepEqual(await paso(), { completa: false, leidas: 0, omitidos: 0, cambiarian: 0, aplicados: 0, aCero: 0 });
+  assert.deepEqual(await paso(), { completa: false, leidas: 0, omitidos: 0, cambiarian: 0, aplicados: 0, aCero: 0, noAvisados: [] });
 });
 
 t("al cambiar el día vuelve a leer todo", async () => {
@@ -178,4 +179,80 @@ t("deja registrado el stock anterior, para poder volver atrás", async () => {
   await crear(servidor(BASE()))();
   const d = JSON.parse(db.prepare("SELECT detalle FROM flexxus_sync_log ORDER BY id DESC LIMIT 1").get().detalle);
   assert.deepEqual(d.antes.find((x) => x.code === "9001"), { productId: Number(ids["1-9001"]), code: "9001", antes: 10, despues: 11 });
+});
+
+t("un ingreso, un ajuste o una edición a mano en la app se corrigen en la vuelta siguiente", async () => {
+  const s = servidor(BASE());
+  const paso = crear(s);
+  await paso();
+  s.data = [];
+  for (const n of [500, 1, 0]) {
+    db.prepare("UPDATE Productos SET Stock = ? WHERE ProductID = ?").run(n, ids["1-9003"]);
+    await paso();
+    assert.equal(stock("1-9003"), 33);
+  }
+});
+
+t("en modo prueba tampoco corrige lo cambiado a mano", async () => {
+  const s = servidor(BASE());
+  const paso = crear(s, { aplicar: false });
+  await paso();
+  s.data = [];
+  db.prepare("UPDATE Productos SET Stock = 500 WHERE ProductID = ?").run(ids["1-9003"]);
+  await paso();
+  assert.equal(stock("1-9003"), 500);
+});
+
+t("sube y baja con Flexxus", async () => {
+  const s = servidor(BASE());
+  const paso = crear(s);
+  await paso();
+  for (const n of [500, 3, 0, 80]) {
+    s.data = [art("9001", n)];
+    await paso();
+    assert.equal(stock("1-9001"), n);
+  }
+});
+
+t("detecta lo que cambió en Flexxus sin cambiar la fecha", async () => {
+  let ahora = AHORA;
+  const s = servidor(BASE());
+  const paso = crear(s, { reloj: () => ahora });
+  await paso();
+  ahora += 24 * 3600000;
+  s.data = [art("9001", 11), art("9002", 5), art("9003", 7, { fecha: "2026-12-02 11:50:00" }), art("9004", 44)];
+  assert.deepEqual((await paso()).noAvisados, ["9002"]);
+});
+
+t("avisa una sola vez cuando se cae y una cuando vuelve", async () => {
+  const mails = [];
+  const a = job.crearAviso({ para: "x@y", enviar: async (m) => mails.push(m.subject) });
+  await a.bien();
+  for (let i = 0; i < 3; i++) await a.falla("caído");
+  assert.equal(mails.length, 0, "un corte corto no molesta");
+  for (let i = 0; i < 5; i++) await a.falla("caído");
+  await a.bien();
+  await a.bien();
+  assert.deepEqual(mails, ["Flexxus: el stock dejó de sincronizarse", "Flexxus: el stock volvió a sincronizarse"]);
+});
+
+t("sin correo configurado no manda nada, y si el mail falla no se cae", async () => {
+  let n = 0;
+  const sin = job.crearAviso({ para: "", enviar: async () => { n += 1; } });
+  for (let i = 0; i < 6; i++) await sin.falla("x");
+  assert.equal(n, 0);
+  const roto = job.crearAviso({ para: "x@y", enviar: async () => { throw new Error("smtp"); } });
+  for (let i = 0; i < 6; i++) await roto.falla("x");
+});
+
+t("si un código conocido pasa a estar repetido, deja de tocarse", async () => {
+  let ahora = AHORA;
+  const s = servidor(BASE());
+  const paso = crear(s, { reloj: () => ahora });
+  await paso();
+  ahora += 24 * 3600000;
+  s.data = [...BASE().map((a) => ({ ...a, FECHAMODIFICACION: "2026-12-02 09:00:00" })), art("09001", 0, { i: "b" })];
+  db.prepare("UPDATE Productos SET Stock = 8 WHERE ProductID = ?").run(ids["1-9001"]);
+  await paso();
+  assert.equal(stock("1-9001"), 8);
 });

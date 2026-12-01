@@ -239,3 +239,13 @@ t("nunca queda negativo", async () => {
   await m.paso();
   assert.equal(m.stock(), 0);
 });
+
+t("si alguien lo pone a mano en lo que dice Flexxus, se le vuelve a restar lo no cargado", async () => {
+  const m = mundo();
+  pedido({ cont: DESPUES, desp: DESPUES });
+  await m.paso();
+  assert.equal(m.stock(), 70);
+  m.poner(30);
+  await m.paso();
+  assert.equal(m.stock(), 70);
+});

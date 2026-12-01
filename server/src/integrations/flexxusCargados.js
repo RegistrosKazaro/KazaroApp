@@ -21,9 +21,9 @@ export function ensureTablasCargados(db) {
       usuario TEXT, creado_at TEXT DEFAULT (datetime('now')),
       PRIMARY KEY (clave, producto_id)
     );
-    -- Lo último que dijo Flexxus y la corrección que se le aplicó.
+    -- Lo último que dijo Flexxus, para poder recalcular sin volver a preguntarle.
     CREATE TABLE IF NOT EXISTS flexxus_stock (
-      producto_id INTEGER PRIMARY KEY, stock INTEGER NOT NULL, ajuste INTEGER NOT NULL DEFAULT 0
+      producto_id INTEGER PRIMARY KEY, stock INTEGER NOT NULL
     );
   `);
 }
