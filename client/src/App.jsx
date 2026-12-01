@@ -25,6 +25,7 @@ const ServiceBudgets = lazy(() => import("./pages/ServiceBudgets"));
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import "./styles/app.css";
+import "./styles/tema-360.css";
 import NotificationBell from "./components/NotificationBell";
 import logoKazaro from "./assets/LogoHorizWhite.png";
 import logoPazar from "./assets/LogoPazar.png";
@@ -130,7 +131,7 @@ function Layout() {
   const navClass = ({ isActive }) => `pill${isActive ? " active" : ""}`;
 
   return (
-    <div className="app">
+    <div className={`app${esPazar ? " app--pazar" : ""}`}>
       <a href="#main-content" className="skip-link">Saltar al contenido</a>
       <nav className="appbar" role="navigation" aria-label="Navegación principal" ref={navRef}>
         {/* Brand muestra el nombre de la empresa activa */}
@@ -149,6 +150,10 @@ function Layout() {
           ) : (
             <img src={logoKazaro} alt={empresaNombre} className="brand-logo-appbar" />
           )}
+          <span className="brand-textos" aria-hidden="true">
+            <strong>Insumos</strong>
+            <small>{userLabel}</small>
+          </span>
         </Link>
 
         {/* Botón de menú: sólo visible en mobile (lo controla el CSS) */}

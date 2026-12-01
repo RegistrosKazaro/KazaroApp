@@ -4208,6 +4208,10 @@ function ProductHistorialSection() {
 // para no romper el deep-link con ?tab=.
 const NAV_GROUPS = [
   {
+    title: "General",
+    items: [{ id: "inicio", label: "Inicio" }],
+  },
+  {
     title: "Inventario",
     items: [
       { id: "products",      label: "Productos" },
@@ -4258,6 +4262,7 @@ const NAV_VISIBLE = NAV_GROUPS
   .filter((g) => g.items.length > 0);
 
 const NAV_ICONS = {
+  inicio:          ["M3 11 12 4l9 7", "M5 10v10h14V10M10 20v-6h4v6"],
   products:        ["M21 8 12 3 3 8v8l9 5 9-5Z", "M3 8l9 5 9-5M12 13v8"],
   stockCritico:    ["M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z", "M12 9v4M12 17h.01"],
   incomingStock:   ["M3 7h11v9H3zM14 10h4l3 3v3h-7z", "M7 20a2 2 0 1 1 0-4 2 2 0 0 1 0 4M17 20a2 2 0 1 1 0-4 2 2 0 0 1 0 4"],
@@ -4284,6 +4289,62 @@ function NavIcon({ name }) {
     <svg className="admin-side-ico" viewBox="0 0 24 24" aria-hidden="true">
       {paths.map((d, i) => <path key={i} d={d} />)}
     </svg>
+  );
+}
+
+const DESCRIPCIONES = {
+  products: "Precios, stock, códigos y altas de insumos.",
+  flexxus: "Comparación de stock con Flexxus.",
+  flexxusDepositos: "Qué depósito de Flexxus es cada servicio.",
+  services: "Qué supervisor tiene cada servicio.",
+  createService: "Altas, cambios de nombre y bajas de servicios.",
+  serviceProducts: "Qué insumos puede pedir cada servicio.",
+  insumoGrupos: "Rubros de los insumos y de cada servicio.",
+  clasificar: "Grupo y zona de cada servicio.",
+  massReassign: "Pasar varios servicios de un supervisor a otro.",
+  orders: "Buscar pedidos, ver remitos y exportar.",
+  control: "Tildar los pedidos que ya revisaste.",
+  budgets: "Presupuesto y tope por pedido de cada servicio.",
+  reports: "Quién pidió más, qué se pidió y devoluciones.",
+  employees: "Usuarios, roles y accesos.",
+};
+
+// Portada del panel: los mismos accesos del menú, con una línea que explica cada uno.
+function InicioSection({ nombre, base, irA }) {
+  return (
+    <section aria-labelledby="inicio-titulo">
+      <div className="portada">
+        <p className="portada-insignia">Insumos · Administración</p>
+        <h3 id="inicio-titulo">Hola{nombre ? `, ${nombre}` : ""}</h3>
+        <p>Inventario, servicios, pedidos e informes en un solo lugar. Elegí por dónde arrancar.</p>
+      </div>
+
+      {NAV_VISIBLE.filter((g) => g.title !== "General").map((g) => (
+        <div key={g.title}>
+          <p className="inicio-grupo">{g.title}</p>
+          <div className="accesos">
+            {g.items.map((item) => (
+              <a
+                key={item.id}
+                className="acceso"
+                href={`${base}/admin?tab=${item.id}`}
+                aria-label={`Ir a ${item.label}`}
+                onClick={(e) => {
+                  if (!esClicSimple(e)) return;
+                  e.preventDefault();
+                  irA(item.id);
+                }}
+              >
+                <span className="acceso-ico"><NavIcon name={item.id} /></span>
+                <strong>{item.label}</strong>
+                <span>{DESCRIPCIONES[item.id]}</span>
+                <span className="acceso-ir">Ingresar →</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -4372,7 +4433,13 @@ export default function AdminPanel() {
   //
   // El permiso nunca dependió de esto: lo decide el rol, que el servidor lee
   // de la base en cada pedido. Ver server/test/permisosRutas.test.js.
-  const [tab, setTab] = useState(() => searchParams.get("tab") || "products");
+  const [tab, setTab] = useState(() => searchParams.get("tab") || "inicio");
+  const [menuAbierto, setMenuAbierto] = useState(false);
+
+  const irA = (id) => {
+    setTab(id);
+    setMenuAbierto(false);
+  };
 
   useEffect(() => {
     if (loading) return;
@@ -4385,12 +4452,21 @@ export default function AdminPanel() {
   return (
     <div className="admin-panel">
       <header className="page-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          className="btn admin-menu-btn"
+          aria-expanded={menuAbierto}
+          aria-controls="menu-admin"
+          onClick={() => setMenuAbierto((v) => !v)}
+        >
+          ☰ Menú
+        </button>
         <h2>Panel de administración</h2>
         <MailPauseControl />
       </header>
 
       <div className="admin-shell">
-        <nav className="admin-side" aria-label="Secciones de administración">
+        <nav id="menu-admin" className={`admin-side${menuAbierto ? " is-open" : ""}`} aria-label="Secciones de administración">
           {NAV_VISIBLE.map((grupo) => (
             <div className="admin-side-group" key={grupo.title}>
               <p className="admin-side-title">{grupo.title}</p>
@@ -4422,7 +4498,7 @@ export default function AdminPanel() {
                         onClick={(e) => {
                           if (!esClicSimple(e)) return;
                           e.preventDefault();
-                          setTab(item.id);
+                          irA(item.id);
                         }}
                         aria-current={tab === item.id ? "page" : undefined}
                       >
@@ -4438,6 +4514,7 @@ export default function AdminPanel() {
         </nav>
 
         <div className="admin-content">
+          {tab === "inicio" && <InicioSection nombre={user?.nombre || user?.username} base={base} irA={irA} />}
           {tab === "stockCritico" && <StockCriticoSection />}
           {tab === "products" && <ProductsSection />}
           {tab === "services" && <AssignServicesSection />}

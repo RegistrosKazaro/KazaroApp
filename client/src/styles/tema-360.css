@@ -1,0 +1,774 @@
+/* =====================================================================
+   tema-360.css — el mismo aspecto que Kazaró 360, sólo adentro de la app.
+
+   Todo cuelga de .app (el marco que está después del login), así que el login
+   y el selector de empresa no cambian. Para sacarlo alcanza con borrar el
+   import de App.jsx.
+
+   Se repite .app.app a propósito: las pantallas cargan su CSS después y, sin
+   esa fuerza extra, le ganarían a este archivo según el orden en que se abren.
+   ===================================================================== */
+
+.app {
+  --navy: #07173b;
+  --profundo: #002a65;
+  --barra-fin: #063a63;
+  --azul: #1172c1;
+  --azul-oscuro: #0d5da3;
+  --acento: #2bafc6;
+  --aqua: #28e1e3;
+  --hoja: #65bc7b;
+  --hielo: #e2f4ff;
+  --fondo: #f4f9fd;
+  --superficie: #fff;
+  --linea: #c9d6e6;
+  --linea-suave: #d9e5ef;
+  --tinta: #16264b;
+  --tinta-2: #56657d;
+  --tinta-3: #63728a;
+  --sombra: 0 1px 2px rgb(7 23 59 / 6%), 0 1px 6px rgb(7 23 59 / 5%);
+  --sombra-2: 0 4px 14px rgb(7 23 59 / 12%), 0 2px 4px rgb(7 23 59 / 8%);
+  --foco: 0 0 0 3px rgb(43 175 198 / 35%);
+  --letra: Barlow, "Segoe UI", ui-sans-serif, system-ui, -apple-system, Arial, sans-serif;
+  --letra-titulo: Raleway, Barlow, Arial, sans-serif;
+  --alto-barra: 67px;
+}
+
+/* Pazar conserva su verde: sólo cambian los colores. */
+.app.app--pazar {
+  --navy: #123a25;
+  --profundo: #1a5c3a;
+  --barra-fin: #2d8653;
+  --azul: #2d8653;
+  --azul-oscuro: #1a5c3a;
+  --acento: #4fae78;
+  --aqua: #b7f0cd;
+  --hoja: #a9d8bb;
+  --hielo: #dcfce7;
+  --fondo: #f0faf4;
+  --linea: #bfdccb;
+  --linea-suave: #d6eadf;
+  --tinta: #14321f;
+  --tinta-2: #4a6655;
+  --tinta-3: #587463;
+  --sombra: 0 1px 2px rgb(18 58 37 / 6%), 0 1px 6px rgb(18 58 37 / 5%);
+  --sombra-2: 0 4px 14px rgb(18 58 37 / 12%), 0 2px 4px rgb(18 58 37 / 8%);
+  --foco: 0 0 0 3px rgb(45 134 83 / 35%);
+}
+
+/* ===== Base ===== */
+.app.app {
+  min-height: 100vh;
+  background: var(--fondo);
+  color: var(--tinta);
+  font-family: var(--letra);
+  font-size: 15px;
+}
+
+.app.app :is(button, input, select, textarea),
+.app.app :is(.admin-panel, .reports-page, .catalog, .catalog *, .deposito-page, .informes, .sb-container) {
+  font-family: var(--letra);
+}
+
+.app.app .appmain :is(h1, h2, h3, h4) {
+  font-family: var(--letra-titulo);
+  font-variant-numeric: lining-nums;
+  letter-spacing: normal;
+  color: var(--navy);
+}
+
+.app.app .appmain :is(h1, h2) {
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.app.app .appmain h3 {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.app.app .appmain .muted {
+  color: var(--tinta-2);
+}
+
+/* ===== Barra de arriba ===== */
+.app.app > .appbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  min-height: var(--alto-barra);
+  box-sizing: border-box;
+  background: linear-gradient(90deg, var(--navy) 0%, var(--profundo) 60%, var(--barra-fin) 100%) !important;
+  border: 0;
+  border-bottom: 3px solid;
+  border-image: linear-gradient(90deg, var(--azul), var(--acento), var(--hoja)) 1;
+  box-shadow: var(--sombra-2);
+}
+
+.app.app .brand {
+  gap: 16px;
+}
+
+.app.app .brand-textos {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.app.app .brand-textos strong {
+  font-family: var(--letra-titulo);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: normal;
+  color: #fff;
+}
+
+.app.app .brand-textos small {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+  color: #c3d3e4;
+}
+
+.app.app .appbar .pill,
+.app.app .appbar .pill.danger {
+  min-height: 38px;
+  padding: 8px 15px;
+  border: 1px solid rgb(255 255 255 / 28%) !important;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 6%) !important;
+  color: #eaf3f5;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.app.app .appbar .pill:hover {
+  background: rgb(255 255 255 / 16%) !important;
+}
+
+.app.app .appbar .pill.active {
+  border-color: transparent !important;
+  background: linear-gradient(90deg, var(--azul), var(--azul-oscuro)) !important;
+  color: #fff;
+}
+
+.app.app .appbar .user {
+  color: #c3d3e4;
+}
+
+/* En PC el usuario ya se ve al lado del logo */
+@media (min-width: 721px) {
+  .app.app .appbar-right .user {
+    display: none;
+  }
+}
+
+/* ===== Botones ===== */
+.app.app .appmain :is(.btn, .inf-btn, .cp-btn-ghost, .cp-btn-ok, .cd-btn, .cd-btn-ghost, .tz-btn-ghost, .pap-btn, .sb-btn, .sb-page-btn, .pager-btn, .rp-btn) {
+  border-radius: 10px;
+  font-family: var(--letra);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: none;
+  transform: none;
+}
+
+.app.app .appmain .catalog .btn,
+.app.app .appmain .btn.primary,
+.app.app .appmain .sb-btn.primary {
+  min-height: 40px;
+  border: 1px solid transparent;
+  background: var(--azul) !important;
+  color: #fff !important;
+}
+
+.app.app .appmain .catalog .btn:hover:not(:disabled),
+.app.app .appmain .btn.primary:hover:not(:disabled),
+.app.app .appmain .sb-btn.primary:hover:not(:disabled) {
+  background: var(--azul-oscuro) !important;
+}
+
+.app.app .appmain .catalog .btn.btn-add--ok {
+  background: #2f6b41 !important;
+}
+
+.app.app .admin-panel .btn:not(.primary) {
+  border: 1px solid var(--linea) !important;
+  background: var(--superficie) !important;
+  color: var(--tinta) !important;
+}
+
+.app.app .admin-panel .btn:not(.primary):hover:not(:disabled) {
+  background: var(--hielo) !important;
+}
+
+.app.app .appmain :is(.btn, .pill):disabled {
+  opacity: 0.55 !important;
+  cursor: not-allowed;
+}
+
+.app.app .appmain .pill {
+  border: 1px solid var(--linea);
+  border-radius: 10px;
+  background: var(--superficie);
+  background-image: none;
+  color: var(--tinta);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none;
+  transform: none;
+}
+
+.app.app .appmain :is(button, a, summary).pill:hover:not(:disabled) {
+  background: var(--hielo);
+}
+
+.app.app .appmain :is(.pill--primary, .deposito-page .pill:not(.pill--ghost):not(.danger), .pill.is-active, .pill.active) {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--navy), var(--profundo) 55%, var(--barra-fin)) !important;
+  color: #fff !important;
+}
+
+.app.app .appmain .pill.danger {
+  border-color: #eccaca !important;
+  background: var(--superficie) !important;
+  color: #9e3131 !important;
+}
+
+.app.app .appmain .pill.danger:hover:not(:disabled) {
+  background: #fbecec !important;
+}
+
+.app.app .appmain .pill.success,
+.app.app .appmain .pill--free {
+  border-color: #bfe0c9;
+  background: #e6f5ea;
+  color: #2f6b41;
+}
+
+/* ===== Campos ===== */
+.app.app .appmain :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]), select, textarea) {
+  border: 1px solid var(--linea);
+  border-radius: 10px;
+  background-color: var(--superficie);
+  color: var(--tinta);
+  font-size: 14.5px;
+}
+
+.app.app .appmain :is(input, select, textarea)::placeholder {
+  color: var(--tinta-3);
+}
+
+.app.app .appmain :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 0;
+  box-shadow: var(--foco);
+}
+
+.app.app .appmain :is(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--azul);
+}
+
+/* ===== Tarjetas ===== */
+.app.app .appmain :is(.srv-card, .product-card, .service-card, .inf-card, .inf-kpi, .cp-item, .deposito-card, .deposito-summary-card, .dep-order-kpi, .sb-header, .sb-toolbar, .tz-kpi, .cd-kpi, .pap-kpi, .filtro-rapido) {
+  border: 1px solid var(--linea);
+  border-radius: 14px;
+  background: var(--superficie);
+  box-shadow: var(--sombra);
+}
+
+.app.app .appmain .inf-kpi.is-main {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--navy), var(--profundo) 55%, var(--barra-fin));
+}
+
+/* ===== Tablas ===== */
+.app.app .appmain :is(.table.like, .deposito-table-wrapper, .sb-table, .tz-tabla-wrap, .cd-tabla-wrap, .pap-tabla-wrap, .sup-table, .rb-lista) {
+  border: 1px solid var(--linea);
+  border-radius: 14px;
+  background: var(--superficie);
+  box-shadow: var(--sombra);
+}
+
+.app.app .appmain :is(.t-head, thead th, .sb-thead .sb-tr) {
+  background: var(--superficie) !important;
+  border-bottom-color: var(--linea) !important;
+  color: var(--tinta-3) !important;
+  font-family: var(--letra);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.app.app .appmain .t-head {
+  border-radius: 14px 14px 0 0;
+}
+
+.app.app .appmain :is(.t-row, tbody td) {
+  border-bottom-color: var(--linea-suave);
+  font-size: 13.5px;
+}
+
+.app.app .appmain :is(.t-row:hover, tbody tr:hover > td) {
+  background-color: var(--fondo);
+}
+
+/* ===== Avisos ===== */
+.app.app .appmain .state {
+  border: 1px solid var(--linea);
+  border-radius: 10px;
+  background: var(--hielo);
+  color: var(--profundo);
+}
+
+.app.app .appmain .state.error {
+  border-color: #eccaca;
+  background: #fbecec;
+  color: #9e3131;
+}
+
+.app.app .appmain .state.success {
+  border-color: #bfe0c9;
+  background: #e6f5ea;
+  color: #2f6b41;
+}
+
+/* ===== Panel admin: menú ===== */
+.app.app .admin-panel {
+  background: var(--fondo) !important;
+  color: var(--tinta);
+}
+
+.app.app .admin-panel .page-header {
+  padding: 10px 28px;
+  border-bottom: 1px solid var(--linea-suave);
+  background: var(--superficie);
+}
+
+.app.app .admin-panel .page-header h2 {
+  font-size: 1.05rem;
+}
+
+.app.app .admin-panel .admin-shell {
+  grid-template-columns: 252px minmax(0, 1fr);
+}
+
+.app.app .admin-panel .admin-side {
+  padding: 16px 12px;
+  scrollbar-width: thin;
+  border-right: 1px solid var(--linea-suave);
+  background: var(--superficie);
+}
+
+.app.app .admin-panel .admin-side .admin-side-title {
+  margin: 0;
+  padding: 12px 12px 6px;
+  color: var(--tinta-3) !important;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.app.app .admin-panel .admin-side .admin-side-link {
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
+  color: var(--tinta-2) !important;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.app.app .admin-panel .admin-side .admin-side-link:hover {
+  background: var(--hielo) !important;
+  color: var(--profundo) !important;
+}
+
+.app.app .admin-panel .admin-side .admin-side-link.is-active {
+  background: linear-gradient(90deg, var(--azul) 45%, var(--acento)) !important;
+  box-shadow: 0 8px 18px -6px color-mix(in srgb, var(--azul) 50%, transparent);
+  color: #fff !important;
+}
+
+.app.app .admin-panel .admin-side .admin-side-link:focus-visible {
+  outline-color: var(--azul);
+}
+
+.app.app .admin-panel .admin-menu-btn {
+  display: none;
+}
+
+@media (min-width: 1081px) {
+  .app.app .admin-panel .admin-side {
+    top: var(--alto-barra);
+    height: calc(100vh - var(--alto-barra));
+    box-sizing: border-box;
+  }
+
+  .app.app .admin-panel .admin-side-group + .admin-side-group {
+    margin-top: 0;
+  }
+}
+
+/* En pantallas chicas el menú se abre con un botón, como en 360 */
+@media (max-width: 1080px) {
+  .app.app .admin-panel .admin-menu-btn {
+    display: inline-flex;
+  }
+
+  .app.app .admin-panel .admin-side {
+    display: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--linea-suave);
+  }
+
+  .app.app .admin-panel .admin-side.is-open {
+    display: block;
+  }
+
+  .app.app .admin-panel .admin-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app.app .admin-panel .admin-side ul {
+    flex-direction: column;
+  }
+
+  .app.app .admin-panel .admin-side .admin-side-link {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .app.app .admin-panel .page-header {
+    padding: 10px 14px;
+  }
+}
+
+/* Las secciones van directo sobre el fondo, como en 360 */
+.app.app .admin-panel .admin-content > .srv-card {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.app.app .admin-panel .toolbar :is(.input, .select) {
+  background-color: var(--superficie);
+}
+
+/* ===== Filtros en pastilla ===== */
+.app.app .admin-panel .filtros-rapidos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app.app .admin-panel .filtro-rapido {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 13px 6px 7px;
+  border: 1px solid var(--linea);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fff, var(--fondo));
+  box-shadow: none;
+  color: var(--profundo);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.app.app .admin-panel .filtro-rapido strong {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--hielo);
+  color: var(--profundo);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.app.app .admin-panel .filtro-rapido:hover {
+  background: var(--hielo);
+}
+
+.app.app .admin-panel .filtro-rapido[aria-pressed="true"] {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--navy), var(--profundo) 55%, var(--barra-fin));
+  box-shadow: none;
+  color: #fff;
+}
+
+.app.app .admin-panel .filtro-rapido[aria-pressed="true"] strong {
+  background: rgb(255 255 255 / 20%);
+  color: #fff;
+}
+
+/* ===== Inicio ===== */
+.app.app .portada {
+  position: relative;
+  overflow: hidden;
+  padding: 36px 44px;
+  border-radius: 24px;
+  background: var(--navy);
+  box-shadow: 0 18px 40px -18px color-mix(in srgb, var(--navy) 45%, transparent);
+  color: #fff;
+}
+
+.app.app .portada::before,
+.app.app .portada::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+
+.app.app .portada::before {
+  right: -60px;
+  top: -120px;
+  width: 360px;
+  height: 360px;
+  background: color-mix(in srgb, var(--azul) 28%, transparent);
+}
+
+.app.app .portada::after {
+  right: 130px;
+  bottom: -200px;
+  width: 320px;
+  height: 320px;
+  background: color-mix(in srgb, var(--acento) 26%, transparent);
+}
+
+.app.app .portada > * {
+  position: relative;
+  z-index: 1;
+}
+
+.app.app .portada-insignia {
+  display: inline-block;
+  margin: 0;
+  padding: 5px 15px;
+  border: 1px solid color-mix(in srgb, var(--aqua) 40%, transparent);
+  border-radius: 999px;
+  color: var(--aqua);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.app.app .appmain .portada h3 {
+  margin: 14px 0 6px;
+  color: #fff;
+  font-size: 2.1rem;
+  font-weight: 800;
+}
+
+.app.app .portada p:last-child {
+  max-width: 520px;
+  margin: 0;
+  color: #dbe8f5;
+  font-size: 1.05rem;
+}
+
+.app.app .inicio-grupo {
+  margin: 26px 2px 10px;
+  color: var(--tinta-3);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.app.app .accesos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.app.app .acceso {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 22px;
+  border: 1px solid var(--linea);
+  border-radius: 18px;
+  background: var(--superficie);
+  box-shadow: var(--sombra);
+  color: var(--tinta-2);
+  font-size: 13.5px;
+  text-decoration: none;
+}
+
+.app.app .acceso:hover {
+  border-color: var(--acento);
+  box-shadow: var(--sombra-2);
+}
+
+.app.app .acceso:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 2px;
+}
+
+.app.app .acceso-ico {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 8px;
+  border-radius: 13px;
+  background: var(--hielo);
+  color: var(--azul);
+}
+
+.app.app .acceso strong {
+  font-family: var(--letra-titulo);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.app.app .acceso-ir {
+  margin-top: auto;
+  padding-top: 10px;
+  color: var(--azul);
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .app.app .portada {
+    padding: 26px 22px;
+  }
+
+  .app.app .appmain .portada h3 {
+    font-size: 1.6rem;
+  }
+}
+
+/* ===== Supervisor: servicios, productos y carrito ===== */
+.app.app .appmain .catalog {
+  background: transparent;
+  color: var(--tinta);
+}
+
+.app.app .appmain .catalog :is(.product-title, .service-card__name) {
+  color: var(--navy);
+  font-weight: 600;
+}
+
+.app.app .appmain .catalog .product-price {
+  color: var(--profundo);
+  font-weight: 700;
+}
+
+.app.app .appmain .catalog :is(.product-code, .product-stock, .pager-info) {
+  color: var(--tinta-2);
+}
+
+.app.app .appmain :is(.pager-btn, .sb-page-btn) {
+  border: 1px solid var(--linea);
+  background: var(--superficie);
+  color: var(--tinta);
+}
+
+/* ===== Depósito ===== */
+.app.app .appmain .deposito-page {
+  background: transparent;
+}
+
+.app.app .appmain :is(.dep-tipo-btn, .mov-tipo-btn) {
+  border-radius: 999px;
+  font-family: var(--letra);
+  font-weight: 600;
+}
+
+.app.app .appmain :is(.dep-tipo-btn, .mov-tipo-btn).is-active {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--navy), var(--profundo) 55%, var(--barra-fin));
+  color: #fff;
+}
+
+/* ===== Informes ===== */
+.app.app .appmain .informes .inf-chip {
+  border: 1px solid var(--linea);
+  background: var(--superficie);
+  color: var(--profundo);
+  font-family: var(--letra);
+}
+
+.app.app .appmain .informes :is(.inf-chip, .inf-toggle button).is-on {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--navy), var(--profundo) 55%, var(--barra-fin));
+  color: #fff;
+}
+
+/* Mis pedidos */
+.app.app .appmain .catalog :is(select, input) {
+  background-color: var(--superficie);
+}
+
+/* ===== Celular ===== */
+@media (max-width: 720px) {
+  /* El carrito pasa a tarjetas: la tabla no lleva marco propio */
+  .app.app .appmain .sup-table {
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .app.app .brand-textos small {
+    display: none;
+  }
+
+  .app.app .brand {
+    gap: 10px;
+  }
+
+  .app.app .appbar-right.is-open {
+    background: var(--navy);
+  }
+}
+
+@media print {
+  .app.app > .appbar {
+    display: none;
+  }
+}
+
+/* El servicio elegido tiene que verse sin leer */
+.app.app .appmain .service-card.selected {
+  border-color: var(--azul);
+  background: var(--hielo);
+  box-shadow: inset 0 0 0 1px var(--azul);
+}
+
+.app.app .appmain .catalog .product-title {
+  font-family: var(--letra);
+  font-size: 1rem;
+}
+
+/* Acciones secundarias: que no compitan con Enviar o Continuar */
+.app.app .appmain .catalog .sup-table .btn,
+.app.app .appmain .catalog .btn:not(.btn-add):has(+ .btn) {
+  border: 1px solid var(--linea) !important;
+  background: var(--superficie) !important;
+  color: var(--tinta) !important;
+}
+
+.app.app .appmain .catalog .sup-table .btn:hover:not(:disabled),
+.app.app .appmain .catalog .btn:not(.btn-add):has(+ .btn):hover:not(:disabled) {
+  background: var(--hielo) !important;
+}
+
+@media (min-width: 721px) {
+  .app.app .appmain .sup-table {
+    width: 100%;
+  }
+
+  .app.app .appmain .sup-table :is(th, td) {
+    padding: 10px 14px;
+    text-align: left;
+  }
+}
+
+.app.app .appmain .deposito-role-badge {
+  width: fit-content;
+}
