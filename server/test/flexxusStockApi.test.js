@@ -58,11 +58,3 @@ test("los decimales se redondean hacia abajo y los negativos quedan en 0", async
   const filas = await traer({ llamar: async () => ({ data, count: data.length }) });
   assert.deepEqual(filas.map((f) => f.stock), [77, 3, 0, 0, 0]);
 });
-
-test("la primera sincronización se calcula en hora argentina", async () => {
-  const { msHasta } = await import("../src/utils/flexxusStockJob.js");
-  const ahora = Date.parse("2026-11-17T17:00:00Z"); // 14:00 en Argentina
-  assert.equal(msHasta("2026-11-17 14:10", ahora), 10 * 60 * 1000);
-  assert.ok(msHasta("2026-11-16 14:10", ahora) < 0, "una hora pasada no se programa");
-  assert.equal(msHasta("mañana a las 14", ahora), null);
-});

@@ -1,7 +1,8 @@
 // flexxus.js — Integración con Flexxus (API de consulta) para sincronizar stock.
 //
-// ESTADO: lee la API real (traerStockDeFlexxus). Sin cron: el stock se pisa sólo
-// cuando un admin aprieta Aplicar en la pantalla de stock (POST /admin/flexxus/stock/api).
+// ESTADO: lee la API real. El stock se pisa cuando un admin aprieta Aplicar (POST
+// /admin/flexxus/stock/api) o, si está encendida, en la sincronización automática
+// de utils/flexxusStockJob.js (FLEXXUS_SYNC_MODO, apagada por defecto).
 //
 // DECISIONES pendientes con el usuario:
 //   1) ¿Quién manda el stock? Este esqueleto asume "Flexxus manda": en un sync
@@ -33,18 +34,45 @@ export function isFlexxusConfigured() {
 /**
  * Stock real del depósito central, como filas { code, stock } para buildSyncReport.
  * El código de la app es el CODIGOPARTICULAR de Flexxus (408 de 409 coinciden,
- * 16/11/2026); el CODIGOARTICULO es interno. `offset` es el número de página.
+ * 16/11/2026); el CODIGOARTICULO es interno.
  */
 export async function traerStockDeFlexxus(cliente = crearClienteFlexxus(configDesdeEnv() ?? {})) {
+  return (await leerStock(cliente)).map(({ code, stock }) => ({ code, stock }));
+}
+
+/**
+ * Lee todas las páginas de /stock. `offset` es el número de página y arranca en 0.
+ * Con `desde` ("AAAA-MM-DD HH:mm:ss") trae sólo lo modificado.
+ * Tira error si la lectura quedó incompleta: es preferible no sincronizar a
+ * hacerlo con la mitad de los artículos.
+ */
+export async function leerStock(cliente, { desde = null } = {}) {
+  const LIMITE = 1000;
   const filas = [];
-  for (let pagina = 0; pagina < 100; pagina += 1) {
-    const r = await cliente.llamar(`/stock?codigosdepositos=${DEPOSITO_CENTRAL}&limit=1000&offset=${pagina}`);
-    const data = Array.isArray(r?.data) ? r.data : [];
-    filas.push(...data);
-    if (data.length < 1000 || filas.length >= Number(r?.count ?? 0)) break;
+  let total = 0;
+  let completa = false;
+  for (let pagina = 0; pagina < 100 && !completa; pagina += 1) {
+    const p = new URLSearchParams({ codigosdepositos: DEPOSITO_CENTRAL, limit: LIMITE, offset: pagina });
+    if (desde) p.set("fechamodificacion", desde);
+    const r = await cliente.llamar(`/stock?${p}`);
+    if (!Array.isArray(r?.data)) throw new Error("Flexxus respondió algo que no es una lista de stock");
+    filas.push(...r.data);
+    total = Math.max(total, Number(r.count ?? 0));
+    completa = r.data.length < LIMITE || (total > 0 && filas.length >= total);
   }
-  return filas
-    .map((x) => ({ code: String(x.CODIGOPARTICULAR ?? "").trim(), stock: stockEntero(x.STOCKREAL) }))
+  if (!completa || filas.length < total) {
+    throw new Error(`Lectura incompleta: llegaron ${filas.length} de ${total} artículos`);
+  }
+  // Si algo se modifica mientras se lee, un artículo puede venir en dos páginas.
+  const porArticulo = new Map(filas.map((x, i) => [x.CODIGOARTICULO ?? `sin-codigo-${i}`, x]));
+  return [...porArticulo.values()]
+    .map((x) => ({
+      code: String(x.CODIGOPARTICULAR ?? "").trim(),
+      stock: stockEntero(x.STOCKREAL),
+      // null no es cero: sin dato no hay que tocar el insumo.
+      sinDato: x.STOCKREAL == null || !Number.isFinite(Number(x.STOCKREAL)),
+      modificado: String(x.FECHAMODIFICACION ?? ""),
+    }))
     .filter((f) => f.code);
 }
 
