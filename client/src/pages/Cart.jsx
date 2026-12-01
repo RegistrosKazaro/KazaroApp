@@ -4,6 +4,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useCart } from "../hooks/useCart";
 import { api } from "../api/client";
 import { formatMoney } from "../utils/format";
+import { formatoFechaHoraAr } from "../utils/fechas";
 import { normalizeText } from "../utils/text";
 import AgregarInsumos from "../components/AgregarInsumos";
 import { useServiciosConRepetir } from "../hooks/useServiciosConRepetir";
@@ -48,13 +49,6 @@ function useServiceBudget(servicioId) {
 /** Uniformes: tienen su propio circuito y no consumen el presupuesto del servicio. */
 function esUniforme(it) {
   return normalizeText(it?.categoryName) === "uniformes";
-}
-
-function safeDateLabel(value) {
-  if (!value) return "—";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("es-AR");
 }
 
 export default function Cart() {
@@ -495,6 +489,10 @@ export default function Cart() {
             </div>
           </div>
 
+          <Link className="btn carrito-nuevo" to={`/app/${role}/${isSupervisorRoute ? "services" : "products"}`}>
+            Armar un pedido nuevo
+          </Link>
+
           {/* Detalle SOLO si el backend devolvió remito con datos */}
           {remito ? (
             <>
@@ -508,7 +506,7 @@ export default function Cart() {
               </div>
 
               <div>
-                <strong>Fecha:</strong> {safeDateLabel(remito.fecha)}
+                <strong>Fecha:</strong> {formatoFechaHoraAr(remito.fecha) || "—"}
               </div>
 
               <div>

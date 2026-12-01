@@ -97,3 +97,30 @@ describe("Cart — editar la cantidad", () => {
     expect(actualizado.at(-1)).toEqual([1, 10]);
   });
 });
+
+describe("Cart — después de enviar", () => {
+  for (const [rol, destino] of [["supervisor", "/app/supervisor/services"], ["administrativo", "/app/administrativo/products"]]) {
+    it(`${rol}: aparece el botón para armar otro pedido`, async () => {
+      carrito = [{ productId: 2, name: "BOLSA", price: 100, qty: 2, categoryName: "Limpieza" }];
+      api.post.mockResolvedValue({ data: { remito: { numero: 1, fecha: "2026-12-01T18:35:14Z" } } });
+      render(
+        <MemoryRouter initialEntries={[`/app/${rol}/cart`]}>
+          <Routes><Route path="/app/:role/cart" element={<Cart />} /></Routes>
+        </MemoryRouter>
+      );
+      expect(screen.queryByText("Armar un pedido nuevo")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Enviar pedido" }));
+      expect(await screen.findByRole("link", { name: "Armar un pedido nuevo" })).toHaveAttribute("href", destino);
+      expect(screen.getByText(/15:35/)).toBeInTheDocument();
+    });
+  }
+
+  it("si el envío falla, no aparece", async () => {
+    carrito = [{ productId: 2, name: "BOLSA", price: 100, qty: 2, categoryName: "Limpieza" }];
+    api.post.mockRejectedValue(new Error("x"));
+    renderCart();
+    await userEvent.click(screen.getByRole("button", { name: "Enviar pedido" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText("Armar un pedido nuevo")).toBeNull();
+  });
+});

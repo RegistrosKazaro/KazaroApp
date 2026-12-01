@@ -1003,6 +1003,22 @@
   background: #fbecec;
 }
 
+.app.app .carrito-listo .carrito-nuevo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  margin-bottom: 14px;
+  padding: 0 22px;
+  text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .app.app .carrito-listo .carrito-nuevo {
+    display: flex;
+  }
+}
+
 .app.app .carrito-listo {
   margin-top: 14px;
   padding: 18px;
