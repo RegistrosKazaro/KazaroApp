@@ -16,7 +16,7 @@
 import { Router } from "express";
 import crypto from "crypto";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
-import { db, getEmployeeDisplayName } from "../db.js";
+import { db, getEmployeeDisplayName, netosDePedidos } from "../db.js";
 import { toISO, fmtAr, diaAr } from "../utils/fechas.js";
 import { sinAcentosSql, normalizarBusqueda } from "../utils/busqueda.js";
 
@@ -193,16 +193,11 @@ router.get("/pedidos", (req, res) => {
 
     // Cantidades y totales NETOS de devoluciones aprobadas (se informa además
     // lo pedido originalmente y lo devuelto, para que quede trazable).
-    const stmtItems = db.prepare(`
-      SELECT Codigo AS codigo, Nombre AS nombre, Precio AS precio,
-             CantidadOriginal AS cantidadOriginal, Devuelto AS devuelto,
-             Cantidad AS cantidad, Subtotal AS subtotal
-      FROM v_pedido_items_neto WHERE PedidoID = ? ORDER BY Nombre COLLATE NOCASE
-    `);
-    const stmtNeto = db.prepare(`SELECT TotalOriginal, MontoDevuelto, TotalNeto FROM v_pedidos_neto WHERE PedidoID = ?`);
+    const netos = netosDePedidos(filas.map((r) => r.id));
 
     const pedidos = filas.map((r) => {
-      const items = stmtItems.all(r.id).map((i) => ({
+      const neto = netos.get(Number(r.id));
+      const items = neto.items.map((i) => ({
         codigo: i.codigo || null,
         insumo: i.nombre || "",
         cantidad: Number(i.cantidad || 0),
@@ -211,8 +206,7 @@ router.get("/pedidos", (req, res) => {
         precioUnitario: Number(i.precio || 0),
         subtotal: Number(i.subtotal || 0),
       }));
-      const neto = stmtNeto.get(r.id) || {};
-      const montoDevuelto = Number(neto.MontoDevuelto || 0);
+      const { montoDevuelto } = neto;
       return {
         pedidoId: r.id,
         numero: String(r.id).padStart(7, "0"),
@@ -226,8 +220,8 @@ router.get("/pedidos", (req, res) => {
         rol: r.rol || null,
         estado: r.closedAt != null || String(r.status || "").toLowerCase() === "closed" ? "cerrado" : "abierto",
         nota: r.nota || null,
-        total: Number(neto.TotalNeto ?? r.total ?? 0),
-        totalPedido: Number(neto.TotalOriginal ?? r.total ?? 0),
+        total: neto.totalNeto,
+        totalPedido: Number(r.total ?? 0),
         montoDevuelto,
         tuvoDevolucion: montoDevuelto > 0 || items.some((i) => i.devuelto > 0),
         items,

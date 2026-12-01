@@ -246,14 +246,19 @@ export default function Cart() {
   };
 
   return (
-    <div className="catalog" style={{ maxWidth: 960, marginInline: "auto" }}>
-      <h2>Carrito</h2>
-
-      {/* Cabecera con usuario/servicio */}
-      <section className="state" style={{ marginBottom: 12 }}>
+    <div className="catalog carrito">
+      <header className="pantalla-cabecera">
         <div>
-          <strong>Usuario:</strong> {userLabel}
+          <h2>Carrito</h2>
+          <p className="pantalla-sub">
+            {items.length === 1 ? "1 insumo" : `${items.length} insumos`} · {userLabel}
+          </p>
         </div>
+      </header>
+
+      {/* Servicio y presupuesto */}
+      {isSupervisorRoute && !(showRemitoSection && items.length === 0) && (
+      <section className="tarjeta carrito-servicio">
 
         {/* Servicio SOLO en panel de supervisor */}
         {isSupervisorRoute && service && (
@@ -267,7 +272,7 @@ export default function Cart() {
         )}
 
         {isSupervisorRoute && !service && (
-          <div style={{ marginTop: 6, color: "#dc2626" }}>
+          <div className="carrito-sin-servicio">
             <strong>⚠️ Servicio:</strong> <em>no seleccionado</em> —{" "}
             <Link to="/app/supervisor/services">elegir antes de enviar</Link>
           </div>
@@ -276,18 +281,20 @@ export default function Cart() {
         {/* % de presupuesto usado SOLO en modo supervisor. Un pedido de
             uniformes no cuenta para el presupuesto: se aclara en vez del %. */}
         {isSupervisorRoute && service && esPedidoUniformes && (
-          <div style={{ marginTop: 8 }}>
+          <div>
             <span className="budget-chip ok">Pedido de uniformes: no cuenta para el presupuesto</span>
           </div>
         )}
         {isSupervisorRoute && service && !esPedidoUniformes && usagePct != null && (
-          <div style={{ marginTop: 8 }}>
+          <div className="carrito-presupuesto">
             <span className={`budget-chip ${overLimit ? "over" : "ok"}`}>
               {usagePct.toFixed(2)}%
             </span>
+            <span className="pantalla-sub">del presupuesto del servicio</span>
           </div>
         )}
       </section>
+      )}
 
       {/* Plantillas de pedidos */}
       <section className="state" style={{ marginBottom: 12, display: "none" }}>
@@ -328,11 +335,18 @@ export default function Cart() {
         // Tras enviar, el carrito queda vacío pero se muestra la confirmación
         // más abajo; en ese caso no repetimos el mensaje de carrito vacío.
         showRemitoSection ? null : (
-          <div className="state">No tenés productos en el carrito.</div>
+          <div className="vacio">
+            <strong>Tu carrito está vacío</strong>
+            <span>Agregá insumos desde el catálogo para armar el pedido.</span>
+            <Link className="btn" to={`/app/${role}/${isSupervisorRoute && !service ? "services" : "products"}`}>
+              {isSupervisorRoute && !service ? "Elegir servicio" : "Ver insumos"}
+            </Link>
+          </div>
         )
       ) : (
-        <>
-          <table className="sup-table" style={{ marginBottom: 12 }}>
+        <div className="carrito-columnas">
+          <div className="carrito-lista">
+          <table className="sup-table">
             <thead>
               <tr>
                 <th>Producto</th>
@@ -355,13 +369,7 @@ export default function Cart() {
                     <td>
                       {it.name}
                       {max !== undefined && (
-                        <div
-                          style={{
-                            fontSize: 12,
-                            opacity: 0.85,
-                            marginTop: 4,
-                          }}
-                        >
+                        <div className="carrito-stock">
                           {sinStock ? "Sin stock" : `Stock disponible: ${max}`}
                         </div>
                       )}
@@ -383,7 +391,7 @@ export default function Cart() {
                     </td>
                     <td className="mono">{nf.format(sub)}</td>
                     <td>
-                      <button className="btn" onClick={() => remove(it.productId)}>
+                      <button type="button" className="btn" onClick={() => remove(it.productId)} aria-label={`Quitar ${it.name}`}>
                         Quitar
                       </button>
                     </td>
@@ -391,16 +399,6 @@ export default function Cart() {
                 );
               })}
             </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={3} style={{ textAlign: "right", fontWeight: 700 }}>
-                  Total
-                </td>
-                <td className="mono" colSpan={2}>
-                  {nf.format(total)}
-                </td>
-              </tr>
-            </tfoot>
           </table>
 
           {/* Sumar insumos sin volver al catálogo: sobre todo al repetir un
@@ -414,12 +412,18 @@ export default function Cart() {
             />
           )}
 
+          </div>
+
+          <aside className="tarjeta carrito-resumen" aria-label="Resumen del pedido">
+            <h3>Resumen</h3>
+            <div className="carrito-total">
+              <span>Total</span>
+              <strong>{nf.format(total)}</strong>
+            </div>
+
           {/* Nota del pedido */}
-          <div className="state" style={{ marginTop: 12 }}>
-            <label
-              htmlFor="order-note"
-              style={{ display: "block", fontWeight: 600, marginBottom: 6 }}
-            >
+          <div>
+            <label htmlFor="order-note">
               Nota del pedido (opcional)
             </label>
             <textarea
@@ -428,16 +432,12 @@ export default function Cart() {
               onChange={(e) => setNote(e.target.value)}
               placeholder="Ej.: Entregar en guardia, embalaje especial, referencias internas, etc."
               rows={3}
-              style={{ width: "100%", resize: "vertical" }}
             />
           </div>
 
-          <div style={{ display: "flex", gap: 10 }}>
-            <button className="btn" onClick={clear}>
-              Limpiar
-            </button>
             <button
-  className="btn"
+  type="button"
+  className="btn carrito-enviar"
   onClick={sendOrder}
   disabled={sending || items.length === 0 || overLimit || (isSupervisorRoute && !service?.id)}
   title={
@@ -456,21 +456,23 @@ export default function Cart() {
     ? `Excede ${maxPctAllowed ?? ""}% del presupuesto`
     : "Enviar pedido"}
 </button>
-          </div>
+            <button type="button" className="carrito-vaciar" onClick={clear}>
+              Vaciar carrito
+            </button>
 
           {errorSend && (
-            <div className="state error" style={{ marginTop: 12 }}>
+            <div className="state error" role="alert">
               {errorSend}
             </div>
           )}
-
-        </>
+          </aside>
+        </div>
       )}
 
       {/* Confirmación del pedido enviado. Va FUERA del ternario de items porque
           al enviar se vacía el carrito (items = 0), y aun así hay que mostrarla. */}
       {showRemitoSection && (
-        <section className="state" style={{ marginTop: 12 }}>
+        <section className="tarjeta carrito-listo">
           {/* % arriba del remito (solo supervisor) */}
           {isSupervisorRoute && usagePct != null && (
             <div style={{ marginBottom: 6 }}>

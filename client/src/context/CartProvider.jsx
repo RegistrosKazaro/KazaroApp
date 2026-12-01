@@ -89,7 +89,8 @@ export default function CartProvider({ children }) {
   );
 
   const value = useMemo(
-    () => ({ items, add, update, remove, clear, reemplazar, total, service, setService }),
+    // count: cuántos insumos distintos hay, para la barra de arriba.
+    () => ({ items, count: items.length, add, update, remove, clear, reemplazar, total, service, setService }),
     [items, total, service]
   );
 

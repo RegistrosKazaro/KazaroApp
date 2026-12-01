@@ -26,6 +26,7 @@ import {
   recomputeFlexxusMatch,
   listFlexxusMatch,
   softDeleteOrder,
+  netosDePedidos,
   normalizarLegajo,
   normalizarDni,
   desasignarServicio,
@@ -1169,20 +1170,11 @@ router.get("/pedidos", mustBeAdmin, (req, res) => {
     // Se lee de la vista neta: cantidad y subtotal ya vienen descontando las
     // devoluciones APROBADAS, pero se expone también lo pedido y lo devuelto
     // para que quede trazable por qué el número cambió.
-    const stmtItems = db.prepare(`
-      SELECT n.ProductoID AS productoId, n.Codigo AS codigo, n.Nombre AS nombre, n.Precio AS precio,
-             n.CantidadOriginal AS cantidadOriginal, n.Devuelto AS devuelto,
-             n.Cantidad AS cantidad, n.Subtotal AS subtotal,
-             (c.pedido_id IS NOT NULL) AS controlado
-      FROM v_pedido_items_neto n
-      LEFT JOIN pedido_item_control c
-        ON c.pedido_id = n.PedidoID AND c.producto_id = n.ProductoID
-      WHERE n.PedidoID = ? ORDER BY n.Nombre COLLATE NOCASE
-    `);
-    const stmtNeto = db.prepare(`SELECT TotalOriginal, MontoDevuelto, TotalNeto FROM v_pedidos_neto WHERE PedidoID = ?`);
+    const netos = netosDePedidos(rows.map((r) => r.id));
 
     const pedidos = rows.map((r) => {
-      const items = stmtItems.all(r.id).map((i) => ({
+      const neto = netos.get(Number(r.id));
+      const items = neto.items.map((i) => ({
         productoId: Number(i.productoId || 0),
         codigo: i.codigo || null,
         nombre: i.nombre || "",
@@ -1193,8 +1185,7 @@ router.get("/pedidos", mustBeAdmin, (req, res) => {
         subtotal: Number(i.subtotal || 0),
         controlado: !!i.controlado,
       }));
-      const neto = stmtNeto.get(r.id) || {};
-      const montoDevuelto = Number(neto.MontoDevuelto || 0);
+      const { montoDevuelto } = neto;
       const cerrado = r.closedAt != null || String(r.status || "").toLowerCase() === "closed";
       return {
         id: r.id,
@@ -1219,8 +1210,8 @@ router.get("/pedidos", mustBeAdmin, (req, res) => {
         controladoPor: r.controladoPor ? (getEmployeeDisplayName(r.controladoPor) || null) : null,
         controlNota: r.controlNota || null,
         cantidadItems: items.reduce((a, i) => a + i.cantidad, 0),
-        total: Number(neto.TotalNeto ?? r.total ?? 0),
-        totalOriginal: Number(neto.TotalOriginal ?? r.total ?? 0),
+        total: neto.totalNeto,
+        totalOriginal: Number(r.total ?? 0),
         montoDevuelto,
         tuvoDevolucion: montoDevuelto > 0 || items.some((i) => i.devuelto > 0),
         items,

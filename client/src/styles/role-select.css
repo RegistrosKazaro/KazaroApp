@@ -1,93 +1,52 @@
-.role-select{
-  --rs-gap: 14px;
-  --rs-radius: 14px;
-  --rs-border: #e5e7eb;
-  --rs-card: #ffffff;
-  --rs-text: #0b1220;
-  --rs-muted: #667085;
-  --rs-shadow: 0 8px 24px rgba(0,0,0,.2);
-  --rs-ring: 0 0 0 3px rgba(37,99,235,.28);
-}
-
-/* La pantalla no toma el fondo del catálogo: .catalog usa var(--bg), que según
-   el tema es azul oscuro, y el título en negro (de .catalog h2) no se leía. */
-.catalog.role-select{
+/* "Elegí cómo querés entrar". Los colores salen de tema-360.css. */
+.app.app .appmain .catalog.role-select {
+  max-width: 640px;
+  margin: 8vh auto 0;
+  padding: 16px;
   background: transparent;
 }
 
-.catalog.role-select h2{
-  margin: 0 0 16px;
-  font-size: clamp(22px, 2.4vw, 28px);
-  font-weight: 700;
-  color: #0b1220;
+.app.app .appmain .role-select h2 {
+  margin: 0 0 18px;
+  font-size: clamp(1.4rem, 4vw, 1.75rem);
 }
 
-.role-select .services-grid{
+.app.app .appmain .role-select .services-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--rs-gap);
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 14px;
 }
 
-@media (max-width: 560px){
-  .role-select .services-grid{
-    grid-template-columns: 1fr; 
-  }
-}
-
-.role-select .service-card{
-  appearance: none;
-  border: 1px solid var(--rs-border);
-  background: white;
-  color: black;
-  border-radius: var(--rs-radius);
-  padding: 16px 18px;
+.app.app .appmain .role-select .service-card {
+  min-height: 88px;
+  padding: 18px 20px;
+  background: var(--superficie);
+  border: 1px solid var(--linea) !important;
+  border-left: 4px solid var(--acento) !important;
+  border-radius: 12px !important;
+  color: var(--tinta);
   text-align: left;
   cursor: pointer;
-  transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, background .12s ease;
-  box-shadow: 0 0 0 rgb(0, 0, 0);
 }
 
-.role-select .service-card > div{
-  font-weight: 600;
-  font-size: 18px;
-  line-height: 1.24;
-  margin-bottom: 2px;
+.app.app .appmain .role-select .service-card > div {
+  margin-bottom: 4px;
+  color: var(--navy);
+  font-size: 1.1rem;
+  font-weight: 700;
 }
 
-.role-select .service-card small{
-  display: inline-block;
-  margin-top: 2px;
-  color: black;
-  font-size: 14px;
+.app.app .appmain .role-select .service-card small {
+  color: var(--tinta-2);
+  font-size: 0.9rem;
 }
 
-.role-select .service-card:hover{
-  transform: translateY(-1px);
-  box-shadow: var(--rs-shadow);
-  border-color: color-mix(in srgb, #000cad5d 2%, var(--rs-border));
-  ;
+.app.app .appmain .role-select .service-card:hover {
+  border-color: var(--azul) !important;
+  background: var(--hielo);
 }
 
-.role-select .service-card:focus-visible{
-  outline: none;
-  box-shadow: var(--rs-shadow), var(--rs-ring);
-}
-
-.role-select .state{
-  background: var(--rs-card);
-  border: 1px solid var(--rs-border);
-  border-radius: var(--rs-radius);
-  padding: 12px 14px;
-  color: var(--rs-text);
-}
-
-@media (prefers-color-scheme: dark){
-  .role-select{
-    --rs-border: #233049;
-    --rs-card: #0f1626;
-    --rs-text: #e5e7eb;
-    --rs-muted: #9aa3b2;
-    --rs-shadow: 0 8px 24px rgba(0,0,0,.45);
-    --rs-ring: 0 0 0 3px rgba(96,165,250,.38);
-  }
+.app.app .appmain .role-select .service-card:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 2px;
 }

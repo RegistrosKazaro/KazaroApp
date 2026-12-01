@@ -194,7 +194,7 @@ function Layout() {
 
               {!isPickingSolo && (
                 <NavLink to={`${base}/cart`} className={navClass}>
-                  Carrito <span className="count">{count}</span>
+                  Carrito {count > 0 && <span className="count">{count}</span>}
                 </NavLink>
               )}
               <NotificationBell />

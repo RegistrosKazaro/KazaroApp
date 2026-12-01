@@ -2,12 +2,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
+import { useEmpresa } from "../hooks/useEmpresa";
 import { api } from "../api/client";
 import { guardarSeccion } from "../utils/seccion";
 import "../styles/role-select.css";
 
 export default function RoleSelect() {
   const { user, loading } = useAuth();
+  const { empresa } = useEmpresa();
   const nav = useNavigate();
   // ¿Tiene servicios de "Pedidos Maralim"? null = todavía no se sabe.
   const [tieneMaralim, setTieneMaralim] = useState(null);
@@ -63,13 +65,13 @@ export default function RoleSelect() {
   const hasAdministrativo = rolesLower.some((r) => r.includes("administrativo"));
   const hasSupervisor = rolesLower.some((r) => r.includes("super"));
   const hasDeposito = rolesLower.some((r) => r.includes("deposito"));
+  const slug = String(empresa?.slug || user.empresaSlug || "kazaro").toLowerCase();
   const isDepositoSolo = hasDeposito && rolesLower.length === 1;
 
   return (
-    <div
-      className="catalog role-select"
-      style={{ maxWidth: 640, marginInline: "auto" }}
-    >
+    <div className={`app${slug === "pazar" ? " app--pazar" : ""}`}>
+    <main className="appmain">
+    <div className="catalog role-select">
       <h2>Elegí cómo querés entrar</h2>
 
       <div className="services-grid">
@@ -129,6 +131,8 @@ export default function RoleSelect() {
           </button>
         )}
       </div>
+    </div>
+    </main>
     </div>
   );
 }

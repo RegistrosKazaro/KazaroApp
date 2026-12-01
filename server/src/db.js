@@ -1766,6 +1766,33 @@ function ensureDevolucionesViews() {
   }
 }
 ensureDevolucionesViews();
+
+/**
+ * Ítems y totales netos de varios pedidos, con UNA sola pasada por la vista.
+ * Pedirlos de a uno recorría todos los pedidos de la base cada vez: 50 pedidos
+ * tardaban segundos y, como SQLite es sincrónico, frenaban a toda la app.
+ * Devuelve Map(id → { items, montoDevuelto, totalNeto }).
+ */
+export function netosDePedidos(ids) {
+  const netos = new Map(ids.map((id) => [Number(id), { items: [], montoDevuelto: 0, totalNeto: 0 }]));
+  const filas = db.prepare(`
+    SELECT n.PedidoID AS pedidoId, n.ProductoID AS productoId, n.Codigo AS codigo, n.Nombre AS nombre,
+           n.Precio AS precio, n.CantidadOriginal AS cantidadOriginal, n.Devuelto AS devuelto,
+           n.Cantidad AS cantidad, n.Subtotal AS subtotal, (c.pedido_id IS NOT NULL) AS controlado
+      FROM v_pedido_items_neto n
+      LEFT JOIN pedido_item_control c ON c.pedido_id = n.PedidoID AND c.producto_id = n.ProductoID
+     WHERE n.PedidoID IN (SELECT value FROM json_each(?))
+     ORDER BY n.Nombre COLLATE NOCASE
+  `).all(JSON.stringify([...netos.keys()]));
+  for (const f of filas) {
+    const p = netos.get(Number(f.pedidoId));
+    p.items.push(f);
+    // Las mismas cuentas de v_pedidos_neto.
+    p.montoDevuelto += Number(f.devuelto) * Number(f.precio);
+    p.totalNeto += Number(f.subtotal);
+  }
+  return netos;
+}
 ensureVisibilitySchema();
 ensureServiceProductsPivot();
 ensureIncomingStockTable();

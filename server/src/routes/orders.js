@@ -382,6 +382,8 @@ router.get("/mis-pedidos", requireAuth, async (req, res) => {
         COALESCE(p.Status, 'open') AS status
       FROM Pedidos p
       WHERE CAST(p.EmpleadoID AS TEXT) = CAST(? AS TEXT)
+        -- rechazar también marca deleted_at, y eso el supervisor lo tiene que ver
+        AND (p.deleted_at IS NULL OR p.Status = 'rechazado')
       ORDER BY p.PedidoID DESC
       LIMIT 100
     `).all(String(empleadoId));
