@@ -24,6 +24,7 @@ import {
   INICIO_FLUJO_REVISION,
   recomputeFlexxusMatch,
   idsServiciosFueraDeDeposito,
+  stockCritico,
 } from "../db.js";
 import { sendMail } from "../utils/mailer.js";
 import { fmtAr, ahoraUtcSql } from "../utils/fechas.js";
@@ -2440,45 +2441,7 @@ router.get("/stock-critico", mustWarehouse, (req, res) => {
     const meses = Math.max(0.1, Number(req.query.meses) || 2);
     const empresaId = getEmpresaId(req);
 
-    const filas = db.prepare(`
-      SELECT p.ProductID            AS productId,
-             p.Code                 AS code,
-             p.ProductName          AS name,
-             COALESCE(p.Stock, 0)   AS stock,
-             COALESCE(c.cant, 0)    AS consumo90
-        FROM Productos p
-        LEFT JOIN (
-               SELECT i.ProductoID AS pid, SUM(i.Cantidad) AS cant
-                 FROM v_pedido_items_neto i
-                 JOIN Pedidos d ON d.PedidoID = i.PedidoID
-                WHERE d.deleted_at IS NULL
-                  AND d.empresa_id = @empresaId
-                  AND datetime(d.Fecha, '-3 hours') >= datetime('now', '-90 days')
-                GROUP BY i.ProductoID
-             ) c ON c.pid = p.ProductID
-       WHERE p.empresa_id = @empresaId
-         AND COALESCE(p.is_active, 1) = 1
-    `).all({ empresaId });
-
-    const items = filas
-      .map((r) => {
-        const porMes = Number(r.consumo90) / 3;
-        return {
-          productId: r.productId,
-          code: r.code ? String(r.code).trim() : "",
-          name: r.name,
-          stock: Number(r.stock),
-          porMes: Math.round(porMes),
-          // Sin consumo no hay cobertura que calcular: no es que esté sobrado,
-          // es que no sabemos. Va aparte, no mezclado con los que se quiebran.
-          meses: porMes > 0 ? Number(r.stock) / porMes : null,
-          // Stock sembrado en su momento para que nada frenara los pedidos.
-          // Se marca en vez de taparlo: el número existe pero no es real.
-          dudoso: Number(r.stock) >= 10000,
-        };
-      })
-      .filter((x) => x.meses !== null && x.meses <= meses)
-      .sort((a, b) => a.meses - b.meses);
+    const { items, sinConsumo } = stockCritico(empresaId, meses);
 
     res.json({
       meses,
@@ -2487,7 +2450,7 @@ router.get("/stock-critico", mustWarehouse, (req, res) => {
         total: items.length,
         sinStock: items.filter((x) => x.stock <= 0).length,
         dudosos: items.filter((x) => x.dudoso).length,
-        sinConsumo: filas.filter((r) => Number(r.consumo90) <= 0).length,
+        sinConsumo,
       },
     });
   } catch (e) {

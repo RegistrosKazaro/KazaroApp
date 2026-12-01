@@ -1211,3 +1211,181 @@
   border: 0;
   border-radius: 8px;
 }
+
+/* ===== Informe clásico =====
+   Sólo en pantalla: el PDF usa los estilos de impresión de reports.css.
+   Sin color-mix acá: html2canvas (Imagen PNG) no lo entiende. */
+@media screen {
+  .app.app .appmain .reports-page {
+    --rp-border: var(--linea);
+    --rp-border-soft: var(--linea-suave);
+    --rp-text-main: var(--tinta);
+    --rp-text-soft: var(--tinta-2);
+    --rp-text-muted: var(--tinta-3);
+    --rp-primary: var(--azul);
+    --rp-primary-dark: var(--azul-oscuro);
+    --rp-primary-soft: var(--hielo);
+    background: transparent;
+    color: var(--tinta);
+  }
+
+  .app.app .appmain .reports-page :is(.reports-section, .reports-service-filter, .reports-summary-card, .rp-metric-card, .rp-trace-kpi-card, .rp-top-row, .reports-table-wrapper, .rp-exec-summary, .rp-balance-visual, .rp-pareto-section) {
+    border: 1px solid var(--linea);
+    border-radius: 14px;
+    background: var(--superficie);
+    box-shadow: var(--sombra);
+    transform: none;
+  }
+
+  .app.app .appmain .reports-page .reports-section {
+    padding: 18px;
+  }
+
+  .app.app .appmain .reports-page .reports-summary-card {
+    padding: 14px 16px;
+  }
+
+  .app.app .appmain .reports-page :is(.reports-summary-label, .reports-summary-sub) {
+    opacity: 1;
+    color: var(--tinta-2);
+  }
+
+  .app.app .appmain .reports-page .reports-summary-value {
+    color: var(--navy);
+    font-weight: 800;
+  }
+
+  .app.app .appmain .reports-page .reports-summary-card:is(.reports-summary-card--main, .highlight) {
+    border-color: transparent;
+    background: linear-gradient(135deg, var(--navy), var(--profundo) 55%, var(--barra-fin));
+  }
+
+  .app.app .appmain .reports-page .reports-summary-card:is(.reports-summary-card--main, .highlight) :is(.reports-summary-label, .reports-summary-value, .reports-summary-sub, .reports-summary-sub *, .rp-delta-badge, svg + span) {
+    color: #fff !important;
+  }
+
+  .app.app .appmain .reports-page button.pill {
+    min-height: 38px;
+  }
+
+  .app.app .appmain .reports-page button.pill:not(.pill--ghost) {
+    border-color: transparent;
+    background: linear-gradient(135deg, var(--navy), var(--profundo) 55%, var(--barra-fin));
+    color: #fff;
+  }
+
+  .app.app .appmain .reports-page .rp-img-export-wrap {
+    border-radius: 10px;
+    box-shadow: none;
+  }
+
+  .app.app .appmain .reports-page .rp-img-select {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .app.app .appmain .reports-page .reports-table tbody tr:nth-child(even) td {
+    background: var(--fondo);
+  }
+
+  .app.app .appmain .reports-page .reports-table tbody tr:hover td {
+    background: var(--hielo);
+  }
+
+  .app.app .appmain .reports-page :is(.rp-trace-params, .rp-concentration, .rp-relevant-item:not(.rp-relevant-item--warn), .rp-obs-empty) {
+    border-color: var(--linea);
+    background: var(--fondo);
+  }
+
+  .app.app .appmain .reports-page :is(.rp-exec-item, .rp-metric-card--highlight, .rp-pareto-detail-row, .rp-pareto-detail-footer) {
+    border: 1px solid var(--linea);
+    background: var(--fondo);
+    color: var(--tinta);
+  }
+
+  .app.app .appmain .reports-page .reports-insight {
+    border: 1px solid var(--linea) !important;
+    border-left: 4px solid var(--acento) !important;
+    background: var(--hielo) !important;
+    color: var(--tinta) !important;
+    font-weight: 500;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-pareto-section-header, .rp-exec-summary-header) {
+    border-color: var(--linea);
+    background: transparent;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-trace-params-label, .rp-exec-summary-title, .rp-pareto-section-title) {
+    color: var(--navy);
+  }
+
+  .app.app .appmain .reports-page :is(.rp-exec-summary-sub, .rp-pareto-section-sub, .rp-pareto-detail-acum) {
+    color: var(--tinta-2);
+  }
+
+  .app.app .appmain .reports-page :is(.rp-pareto-detail-pct-badge, .rp-pareto-item-num) {
+    border-color: var(--linea);
+    background: var(--hielo);
+    color: var(--profundo);
+  }
+
+  .app.app .appmain .reports-page :is(.rp-pareto-item-pct, .rp-top-val-highlight) {
+    color: var(--azul) !important;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-inlinetbar-fill, .rp-yearchart-bar, .rp-pareto-detail-bar-cur) {
+    background: var(--azul);
+  }
+
+  .app.app .appmain .reports-page :is(.rp-balance-side--in, .rp-balance-side--out) strong {
+    color: var(--navy);
+  }
+
+  .app.app .appmain .reports-page .rp-balance-bar-in {
+    background: var(--hoja);
+  }
+
+  .app.app .appmain .reports-page .rp-balance-bar-out {
+    background: #d98a84;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-metric-icon, .rp-exec-item-icon, .rp-exec-summary-icon, .rp-trace-kpi-icon, .rp-balance-side-icon, .rp-pareto-section-icon) {
+    display: none;
+  }
+
+  /* El nombre de servicio más largo no puede estirar el selector */
+  .app.app .appmain .reports-page .reports-service-filter :is(.reports-field, select) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app.app .appmain .reports-page :is(.rp-pareto-detail-code, .rp-top-row-code) {
+    color: var(--tinta-2);
+  }
+
+  .app.app .appmain .reports-page button:focus-visible {
+    outline: 2px solid var(--azul);
+    outline-offset: 2px;
+  }
+}
+
+/* Son nueve tarjetas */
+@media screen and (min-width: 901px) {
+  .app.app .appmain .reports-page #rp-section-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Las solapas se deslizan en vez de ocupar media pantalla */
+@media screen and (max-width: 640px) {
+  .app.app .appmain .reports-page .rp-view-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+
+  .app.app .appmain .reports-page .rp-view-tabs .pill {
+    flex: none;
+  }
+}

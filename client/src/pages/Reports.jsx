@@ -1,7 +1,9 @@
 // client/src/pages/Reports.jsx
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
-import { formatMoney, formatNumber } from "../utils/format";
+import { formatMoney, formatNumber, csvNumber } from "../utils/format";
+import { completarDias, decimal, kpisActividad, kpisInsumos, kpisServicios, pareto, promedioPorDiaSemana } from "../utils/informeClasico";
 import "../styles/reports.css";
 
 const NOW = new Date();
@@ -33,7 +35,7 @@ function niceDate(d) {
    GRÁFICOS Y COMPONENTES VISUALES
    ================================================================ */
 
-function HorizontalBarChart({ data, valueKey, labelKey, valueFormatter, showPercent = true }) {
+function HorizontalBarChart({ data, valueKey, labelKey, valueFormatter, showPercent = true, limite = 15 }) {
   if (!data?.length) return null;
   // FIX: ordenar siempre por valor descendente antes de renderizar
   const sorted = [...data].sort((a, b) => Number(b[valueKey] || 0) - Number(a[valueKey] || 0));
@@ -41,15 +43,13 @@ function HorizontalBarChart({ data, valueKey, labelKey, valueFormatter, showPerc
   const maxVal = Math.max(...numericValues, 0);
   const sumVal = numericValues.reduce((a, v) => a + v, 0);
   if (maxVal <= 0) return null;
-  const PALETTE = ["#0ea5e9","#38bdf8","#7dd3fc","#0369a1","#2563eb","#4f46e5","#7c3aed","#a21caf","#db2777","#e11d48"];
   return (
     <div className="rp-hbarchart">
-      {sorted.map((item, idx) => {
+      {sorted.slice(0, limite).map((item, idx) => {
         const raw = Number(item[valueKey] || 0);
         const pctOfMax = maxVal > 0 ? (raw / maxVal) * 100 : 0;
-        const pctOfTotal = sumVal > 0 ? Math.round((raw / sumVal) * 100) : 0;
+        const pctOfTotal = sumVal > 0 ? decimal((raw / sumVal) * 100) : 0;
         const label = String(item[labelKey] ?? "").trim() || "—";
-        const color = PALETTE[idx % PALETTE.length];
         return (
           <div key={idx} className="rp-hbarchart-row">
             <div className="rp-hbarchart-label" title={label}>
@@ -57,7 +57,7 @@ function HorizontalBarChart({ data, valueKey, labelKey, valueFormatter, showPerc
               <span className="rp-hbarchart-name">{label}</span>
             </div>
             <div className="rp-hbarchart-track">
-              <div className="rp-hbarchart-fill" style={{ width: `${Math.max(4, pctOfMax)}%`, background: color }} />
+              <div className="rp-hbarchart-fill" style={{ width: `${Math.max(4, pctOfMax)}%`, background: "var(--azul)" }} />
             </div>
             <div className="rp-hbarchart-values">
               <span>{valueFormatter ? valueFormatter(raw) : niceNumber(raw)}</span>
@@ -81,20 +81,20 @@ function BarChartByDay({ data, valueKey = "pedidos" }) {
       {data.map((d, i) => {
         const v = Number(d[valueKey] ?? 0);
         const pct = maxVal > 0 ? (v / maxVal) * 100 : 0;
-        const h = Math.max(6, pct);
+        const h = v > 0 ? Math.max(6, pct) : 0;
         const label = (d.day && String(d.day).slice(8, 10)) || String(d.day || "");
         const isWeekend = (() => { if (!d.day) return false; const dow = parseLocalDate(d.day).getDay(); return dow === 0 || dow === 6; })();
         const isAboveAvg = v > avg * 1.3;
         return (
           <div key={i} className="rp-daychart-col">
-            {v > 0 && <span className="rp-daychart-val">{v}</span>}
-            <div className="rp-daychart-track" title={`${d.day}: ${niceNumber(v)}`}>
+            {v > 0 && <span className="rp-daychart-val">{valueKey === "monto" ? `${decimal(v / 1e6)} M` : v}</span>}
+            <div className="rp-daychart-track" title={`${d.day}: ${valueKey === "monto" ? niceCurrency(v) : niceNumber(v)}`}>
               <div className="rp-daychart-bar" style={{
                 height: `${h}%`,
-                background: isAboveAvg ? "linear-gradient(180deg,#f97316,#ea580c)" : isWeekend ? "linear-gradient(180deg,#7dd3fc,#38bdf8)" : "linear-gradient(180deg,#0ea5e9,#0369a1)"
+                background: isAboveAvg ? "#c26a12" : isWeekend ? "var(--acento)" : "var(--azul)"
               }} />
             </div>
-            <span className="rp-daychart-lbl" style={{ color: isWeekend ? "#0ea5e9" : "#6b7280" }}>{label}</span>
+            <span className="rp-daychart-lbl" style={{ color: isWeekend ? "var(--azul)" : "#6b7280" }}>{label}</span>
           </div>
         );
       })}
@@ -117,7 +117,7 @@ function YearBarChart({ months, valueKey, valueFormatter }) {
         return (
           <div key={m.month} className="rp-yearchart-col" title={`${monthNameEs(m.month)}: ${valueFormatter ? valueFormatter(v) : niceNumber(v)}`}>
             <div className="rp-yearchart-track">
-              <div className="rp-yearchart-bar" style={{ height: `${Math.max(4, pct)}%` }} />
+              <div className="rp-yearchart-bar" style={{ height: `${v > 0 ? Math.max(4, pct) : 0}%` }} />
             </div>
             <div className="rp-yearchart-lbl">{monthNameEs(m.month).slice(0, 3)}</div>
           </div>
@@ -129,19 +129,19 @@ function YearBarChart({ months, valueKey, valueFormatter }) {
 
 function BudgetBar({ used, budget }) {
   if (!budget || budget <= 0) return null;
-  const pct = Math.min((used / budget) * 100, 100);
-  const color = pct >= 90 ? "#ef4444" : pct >= 70 ? "#f97316" : "#22c55e";
+  const pct = (used / budget) * 100;
+  const color = pct >= 90 ? "#b3261e" : pct >= 70 ? "#a85708" : "#2f7d46";
   return (
     <div className="rp-budgetbar">
       <div className="rp-budgetbar-track">
-        <div className="rp-budgetbar-fill" style={{ width: `${pct}%`, background: color }} />
+        <div className="rp-budgetbar-fill" style={{ width: `${Math.min(pct, 100)}%`, background: color }} />
       </div>
-      <span className="rp-budgetbar-pct" style={{ color }}>{pct.toFixed(1)}%</span>
+      <span className="rp-budgetbar-pct" style={{ color }}>{decimal(pct)}%</span>
     </div>
   );
 }
 
-function Sparkline({ data, color = "#0ea5e9", width = 100, height = 32, trendOverride }) {
+function Sparkline({ data, color = "#1172c1", width = 100, height = 32, trendOverride }) {
   if (!data || data.length < 2) return null;
   const vals = data.map(d => Number(d.monto ?? d.pedidos ?? 0));
   const min = Math.min(...vals), max = Math.max(...vals);
@@ -157,13 +157,13 @@ function Sparkline({ data, color = "#0ea5e9", width = 100, height = 32, trendOve
   let trend, trendColor;
   if (trendOverride !== undefined) {
     trend = trendOverride > 0 ? "▲" : trendOverride < 0 ? "▼" : "—";
-    trendColor = trendOverride > 0 ? "#22c55e" : trendOverride < 0 ? "#ef4444" : "#9ca3af";
+    trendColor = trendOverride > 0 ? "#2f7d46" : trendOverride < 0 ? "#b3261e" : "#9ca3af";
   } else {
     const mid = Math.floor(vals.length / 2);
     const firstHalf  = vals.slice(0, mid).reduce((a, v) => a + v, 0);
     const secondHalf = vals.slice(mid).reduce((a, v) => a + v, 0);
     trend = secondHalf > firstHalf ? "▲" : secondHalf < firstHalf ? "▼" : "—";
-    trendColor = secondHalf > firstHalf ? "#22c55e" : secondHalf < firstHalf ? "#ef4444" : "#9ca3af";
+    trendColor = secondHalf > firstHalf ? "#2f7d46" : secondHalf < firstHalf ? "#b3261e" : "#9ca3af";
   }
 
   return (
@@ -180,28 +180,32 @@ function ServicePieChart({ data }) {
   if (!data?.length) return null;
   const total = data.reduce((s, d) => s + Number(d.amount || 0), 0);
   if (total <= 0) return null;
-  const PALETTE = ["#0ea5e9","#0369a1","#38bdf8","#7dd3fc","#2563eb","#4f46e5","#7c3aed","#a21caf"];
+  const PALETTE = ["#1172c1","#2bafc6","#65bc7b","#002a65","#7fb4de","#1b7f95"];
+  const orden = [...data].sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0));
+  const resto = orden.slice(6).reduce((s, d) => s + Number(d.amount || 0), 0);
+  const partes = resto > 0 ? [...orden.slice(0, 6), { _label: `Otros ${orden.length - 6}`, amount: resto, color: "#c9d6e6" }] : orden;
+  const color = (d, i) => d.color || PALETTE[i % PALETTE.length];
   const SIZE = 100, CX = 50, CY = 50, R = 38;
   const circ = 2 * Math.PI * R;
   let offset = 0;
   return (
     <div className="rp-pie">
       <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} style={{ transform: "rotate(-90deg)" }}>
-        {data.slice(0, 8).map((d, i) => {
+        {partes.map((d, i) => {
           const pct = Number(d.amount || 0) / total;
           const dash = pct * circ, gap = circ - dash;
-          const el = <circle key={i} cx={CX} cy={CY} r={R} fill="none" stroke={PALETTE[i % PALETTE.length]} strokeWidth={24} strokeDasharray={`${dash} ${gap}`} strokeDashoffset={-offset * circ} />;
+          const el = <circle key={i} cx={CX} cy={CY} r={R} fill="none" stroke={color(d, i)} strokeWidth={24} strokeDasharray={`${dash} ${gap}`} strokeDashoffset={-offset * circ} />;
           offset += pct;
           return el;
         })}
         <circle cx={CX} cy={CY} r={20} fill="white" />
       </svg>
       <div className="rp-pie-legend">
-        {data.slice(0, 6).map((d, i) => (
+        {partes.map((d, i) => (
           <div key={i} className="rp-pie-item">
-            <span className="rp-pie-dot" style={{ background: PALETTE[i % PALETTE.length] }} />
+            <span className="rp-pie-dot" style={{ background: color(d, i) }} />
             <span className="rp-pie-name">{d._label || d.serviceName || "—"}</span>
-            <span className="rp-pie-pct">{total > 0 ? Math.round((Number(d.amount || 0) / total) * 100) : 0}%</span>
+            <span className="rp-pie-pct">{decimal((Number(d.amount || 0) / total) * 100)}%</span>
           </div>
         ))}
       </div>
@@ -212,7 +216,7 @@ function ServicePieChart({ data }) {
 function StatusBadge({ value, thresholds, labels }) {
   const [warn, danger] = thresholds || [70, 90];
   const n = Number(value || 0);
-  const color = n >= danger ? "#ef4444" : n >= warn ? "#f97316" : "#22c55e";
+  const color = n >= danger ? "#b3261e" : n >= warn ? "#a85708" : "#2f7d46";
   const bg = n >= danger ? "#fef2f2" : n >= warn ? "#fff7ed" : "#f0fdf4";
   const label = n >= danger ? (labels?.[2] || "Crítico") : n >= warn ? (labels?.[1] || "Atención") : (labels?.[0] || "Normal");
   return (
@@ -229,11 +233,11 @@ function DeltaBadge({ current, previous, formatter }) {
   const pct = (delta / previous) * 100;
   const isUp   = delta > 0;
   const isDown = delta < 0;
-  const color = isUp ? "#22c55e" : isDown ? "#ef4444" : "#9ca3af";
+  const color = isUp ? "#2f7d46" : isDown ? "#b3261e" : "#9ca3af";
   const arrow = isUp ? "▲" : isDown ? "▼" : "—";
   return (
     <span className="rp-delta-badge" style={{ color }}>
-      {arrow} {Math.abs(pct).toFixed(1)}%
+      {arrow} {decimal(Math.abs(pct))}%
       {formatter && <span style={{ fontSize: "0.7rem", marginLeft: 3, fontWeight: 900 }}>({formatter(Math.abs(delta))})</span>}
     </span>
   );
@@ -255,7 +259,7 @@ function RankTable({ rows, columns, emptyMsg = "Sin datos" }) {
             <tr key={i}>
               <td>
                 <span className="rp-rank-num" style={{
-                  background: i === 0 ? "#fbbf24" : i === 1 ? "#94a3b8" : i === 2 ? "#f97316" : "#f1f5f9",
+                  background: i < 3 ? "var(--profundo)" : "var(--hielo)",
                   color: i < 3 ? "#fff" : "#374151"
                 }}>{i + 1}</span>
               </td>
@@ -275,25 +279,17 @@ function RankTable({ rows, columns, emptyMsg = "Sin datos" }) {
 function WeekdayHeatmap({ data }) {
   if (!data?.length) return null;
   const dias = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
-  const byDow = [0,0,0,0,0,0,0];
-  const countDow = [0,0,0,0,0,0,0];
-  data.forEach(d => {
-    if (!d.day) return;
-    const dow = parseLocalDate(d.day).getDay();
-    byDow[dow] += Number(d.pedidos || 0);
-    countDow[dow]++;
-  });
-  const avgs = byDow.map((sum, i) => countDow[i] > 0 ? sum / countDow[i] : 0);
+  const avgs = promedioPorDiaSemana(data);
   const maxAvg = Math.max(...avgs, 0.01);
   return (
     <div className="rp-heatmap">
       {avgs.map((avg, i) => {
         const intensity = avg / maxAvg;
         return (
-          <div key={i} className="rp-heatmap-cell" title={`${dias[i]}: ${avg.toFixed(1)} pedidos prom.`}>
-            <div className="rp-heatmap-bar" style={{ background: `rgba(14,165,233,${0.1 + intensity * 0.85})`, height: `${Math.max(8, intensity * 100)}%` }} />
+          <div key={i} className="rp-heatmap-cell" title={`${dias[i]}: ${decimal(avg)} pedidos prom.`}>
+            <div className="rp-heatmap-bar" style={{ background: "var(--azul)", opacity: 0.2 + intensity * 0.8, height: `${Math.max(8, intensity * 100)}%` }} />
             <span className="rp-heatmap-label">{dias[i]}</span>
-            <span className="rp-heatmap-val">{avg > 0 ? avg.toFixed(1) : "—"}</span>
+            <span className="rp-heatmap-val">{avg > 0 ? decimal(avg) : "—"}</span>
           </div>
         );
       })}
@@ -309,7 +305,7 @@ function ConcentrationMeter({ data, valueKey, label }) {
   const hhi = vals.reduce((s, v) => s + Math.pow(v / total, 2), 0);
   const pct = Math.round(hhi * 100);
   const level = hhi > 0.5 ? "Alta" : hhi > 0.25 ? "Media" : "Baja";
-  const color = hhi > 0.5 ? "#ef4444" : hhi > 0.25 ? "#f97316" : "#22c55e";
+  const color = hhi > 0.5 ? "#b3261e" : hhi > 0.25 ? "#a85708" : "#2f7d46";
   return (
     <div className="rp-concentration">
       <div className="rp-concentration-label">{label}</div>
@@ -350,6 +346,11 @@ function TraceKpiCard({ icon, label, qty, amount, alertColor, note, badge }) {
 
 /** Balance visual ingreso vs salida */
 function BalanceVisual({ inQty, outQty, inAmount, outAmount }) {
+  if (!inQty) return (
+    <p className="rp-empty-msg">
+      No hay ingresos con factura asociada en el período, así que no se calcula balance. Salidas: {niceNumber(outQty)} ud. · {niceCurrency(outAmount)}
+    </p>
+  );
   const totalQ = Math.max(inQty + outQty, 1);
   const inPct = Math.round((inQty / totalQ) * 100);
   const outPct = 100 - inPct;
@@ -370,8 +371,8 @@ function BalanceVisual({ inQty, outQty, inAmount, outAmount }) {
             <div className="rp-balance-bar-in" style={{ width: `${inPct}%` }} title={`${inPct}% ingresos`} />
             <div className="rp-balance-bar-out" style={{ width: `${outPct}%` }} title={`${outPct}% salidas`} />
           </div>
-          <div className="rp-balance-net" style={{ color: isPositive ? "#22c55e" : "#ef4444" }}>
-            {isPositive ? "▲" : "▼"} Balance neto: {niceNumber(Math.abs(balanceQ))} ud. · {niceCurrency(Math.abs(balanceA))}
+          <div className="rp-balance-net" style={{ color: isPositive ? "#2f7d46" : "#b3261e" }}>
+            Balance neto: {isPositive ? "+" : "−"}{niceNumber(Math.abs(balanceQ))} ud. · {niceCurrency(balanceA)}
           </div>
         </div>
         <div className="rp-balance-side rp-balance-side--out">
@@ -419,12 +420,12 @@ function TopProductTable({ rows, title, columns, colorFn, emptyMsg }) {
       {rows.map((row, i) => {
         const val = Number(row._sortVal || row.qty || row.amount || 0);
         const pct = Math.max(4, (val / maxVal) * 100);
-        const color = colorFn ? colorFn(i) : ["#0ea5e9","#38bdf8","#7dd3fc","#0369a1","#2563eb","#4f46e5","#7c3aed","#a21caf"][i % 8];
+        const color = colorFn ? colorFn(i) : "var(--azul)";
         return (
           <div key={i} className="rp-top-row">
             <div className="rp-top-row-header">
               <span className="rp-rank-num" style={{
-                background: i === 0 ? "#fbbf24" : i === 1 ? "#94a3b8" : i === 2 ? "#f97316" : "#e5e7eb",
+                background: i < 3 ? "var(--profundo)" : "var(--hielo)",
                 color: i < 3 ? "#fff" : "#374151"
               }}>{i + 1}</span>
               <span className="rp-top-row-name" title={row.name || row.code || "—"}>{row.name || row.code || "—"}</span>
@@ -463,14 +464,14 @@ function ResumenEjecutivo({ summary, topUsed, topExpensive, supervisors, byServi
         <span className="rp-exec-summary-icon">📊</span>
         <div>
           <h4 className="rp-exec-summary-title">Resumen Ejecutivo — {monthLabel}</h4>
-          <p className="rp-exec-summary-sub">Principales indicadores de trazabilidad del período</p>
+          <p className="rp-exec-summary-sub">Principales indicadores del período, sin uniformes</p>
         </div>
       </div>
       <div className="rp-exec-grid">
         <div className="rp-exec-item rp-exec-item--green">
           <span className="rp-exec-item-icon">✅</span>
           <div>
-            <div className="rp-exec-item-label">Total ingresado</div>
+            <div className="rp-exec-item-label">Total ingresado (con factura)</div>
             <div className="rp-exec-item-value">{niceNumber(summary?.totalIncomingQty ?? 0)} ud.</div>
             <div className="rp-exec-item-sub">{niceCurrency(summary?.totalIncomingAmount ?? 0)}</div>
           </div>
@@ -483,14 +484,14 @@ function ResumenEjecutivo({ summary, topUsed, topExpensive, supervisors, byServi
             <div className="rp-exec-item-sub">{niceCurrency(summary?.totalOutgoingAmount ?? 0)}</div>
           </div>
         </div>
-        <div className={`rp-exec-item ${isPositive ? "rp-exec-item--green" : "rp-exec-item--red"}`}>
+        {summary?.totalIncomingQty > 0 && <div className={`rp-exec-item ${isPositive ? "rp-exec-item--green" : "rp-exec-item--red"}`}>
           <span className="rp-exec-item-icon">{isPositive ? "📈" : "📉"}</span>
           <div>
             <div className="rp-exec-item-label">Balance neto</div>
             <div className="rp-exec-item-value">{isPositive ? "+" : ""}{niceNumber(balance)} ud.</div>
             <div className="rp-exec-item-sub">{niceCurrency(summary?.balanceAmount ?? 0)}</div>
           </div>
-        </div>
+        </div>}
         {topProducto && (
           <div className="rp-exec-item rp-exec-item--yellow">
             <span className="rp-exec-item-icon">🔁</span>
@@ -507,7 +508,7 @@ function ResumenEjecutivo({ summary, topUsed, topExpensive, supervisors, byServi
             <div>
               <div className="rp-exec-item-label">Insumo más costoso</div>
               <div className="rp-exec-item-value rp-exec-item-value--name">{topCaro.name}</div>
-              <div className="rp-exec-item-sub">{niceCurrency(topCaro.unitPrice)} / unidad</div>
+              <div className="rp-exec-item-sub">{niceCurrency(topCaro.unitPrice)} / unidad, precio actual</div>
             </div>
           </div>
         )}
@@ -821,6 +822,7 @@ export default function Reports() {
   const traceTopExpensive = useMemo(() => traceability?.topExpensive || [], [traceability]);
   const traceByService = useMemo(() => traceability?.byService || [], [traceability]);
   const traceSupervisors = useMemo(() => traceability?.supervisors || [], [traceability]);
+  const traceByRole = useMemo(() => traceability?.byRole || [], [traceability]);
   const traceStockAlerts = useMemo(() => traceability?.stockAlerts || [], [traceability]);
   const traceObservations = useMemo(() => traceability?.observations || [], [traceability]);
 
@@ -836,7 +838,7 @@ export default function Reports() {
   const topServicesWithNames = useMemo(() => topServices.map(s => {
     const cleanName = s.serviceName && s.serviceName !== "—" ? String(s.serviceName) : "";
     const fromList = services.find(svc => String(svc.id) === String(s.serviceId))?.name || "";
-    const label = cleanName || fromList || (s.serviceId != null && s.serviceId !== "" ? `Servicio ${s.serviceId}` : "Sin servicio");
+    const label = cleanName || fromList || (s.serviceId != null && s.serviceId !== "" ? `Servicio ${s.serviceId}` : "Sin servicio (administrativos)");
     return { ...s, _label: label };
   }), [topServices, services]);
 
@@ -845,72 +847,11 @@ export default function Reports() {
     return serviceReport?.service?.name || services.find(s => String(s.id) === String(serviceId))?.name || serviceId;
   }, [services, serviceId, serviceReport]);
 
-  const actividadKpis = useMemo(() => {
-    if (!byDay.length) return {};
-    const vals = byDay.map(d => Number(d.pedidos || 0));
-    const montos = byDay.map(d => Number(d.monto || 0));
-    const diasConPedidos = vals.filter(v => v > 0).length;
-    const maxIdx = vals.indexOf(Math.max(...vals));
-    const maxDia = byDay[maxIdx] || {};
-    const minActivo = Math.min(...vals.filter(v => v > 0), Infinity);
-    const avg = vals.reduce((a, v) => a + v, 0) / vals.length;
-    const variance = vals.reduce((a, v) => a + Math.pow(v - avg, 2), 0) / vals.length;
-    const stdDev = Math.sqrt(variance);
-    const cv = avg > 0 ? (stdDev / avg) * 100 : 0;
-    const montoProm = montos.reduce((a, v) => a + v, 0) / montos.length;
-    const mitad = Math.floor(byDay.length / 2);
-    const primeraM = vals.slice(0, mitad).reduce((a, v) => a + v, 0);
-    const segundaM = vals.slice(mitad).reduce((a, v) => a + v, 0);
-    const tendenciaNum = primeraM > 0 ? ((segundaM - primeraM) / primeraM) * 100 : 0;
-    const byDow = [0,0,0,0,0,0,0];
-    const cntDow = [0,0,0,0,0,0,0];
-    byDay.forEach(d => {
-      if (!d.day) return;
-      const dow = parseLocalDate(d.day).getDay();
-      byDow[dow] += Number(d.pedidos || 0);
-      cntDow[dow]++;
-    });
-    const avgDow = byDow.map((s, i) => cntDow[i] > 0 ? s / cntDow[i] : 0);
-    const diasSemana = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
-    const maxDow = avgDow.indexOf(Math.max(...avgDow));
-    return { diasConPedidos, maxDia, minActivo, avg, cv, montoProm, tendenciaNum, maxDow: diasSemana[maxDow], diasTotal: byDay.length };
-  }, [byDay]);
-
-  const insumosKpis = useMemo(() => {
-    if (!topProducts.length) return {};
-    const total = topProducts.reduce((s, p) => s + Number(p.amount || 0), 0);
-    const totalQty = topProducts.reduce((s, p) => s + Number(p.qty || 0), 0);
-    const sorted = [...topProducts].sort((a, b) => Number(b.amount) - Number(a.amount));
-    let acum = 0, paretoCount = 0;
-    const paretoProducts = [];
-    for (const p of sorted) {
-      acum += Number(p.amount || 0);
-      paretoCount++;
-      paretoProducts.push({
-        ...p,
-        acumPct: total > 0 ? Math.round((acum / total) * 100) : 0,
-        pct: total > 0 ? Math.round((Number(p.amount || 0) / total) * 100) : 0,
-      });
-      if (total > 0 && acum / total >= 0.8) break;
-    }
-    const ticketUnitario = totalQty > 0 ? total / totalQty : 0;
-    const masPedido = [...topProducts].sort((a, b) => Number(b.pedidos) - Number(a.pedidos))[0];
-    const withUP = topProducts.map(p => ({ ...p, unitPrice: Number(p.qty) > 0 ? Number(p.amount) / Number(p.qty) : 0 }));
-    const masCaro = [...withUP].sort((a, b) => b.unitPrice - a.unitPrice)[0];
-    return { total, totalQty, paretoCount, paretoTotal: topProducts.length, paretoProducts, ticketUnitario, masPedido, masCaro };
-  }, [topProducts]);
-
-  const serviciosKpis = useMemo(() => {
-    if (!topServicesWithNames.length) return {};
-    const totalAmount = topServicesWithNames.reduce((s, sv) => s + Number(sv.amount || 0), 0);
-    const sorted = [...topServicesWithNames].sort((a, b) => Number(b.amount) - Number(a.amount));
-    const top1pct = totalAmount > 0 ? (Number(sorted[0]?.amount || 0) / totalAmount) * 100 : 0;
-    const top3pct = totalAmount > 0 ? (sorted.slice(0, 3).reduce((s, sv) => s + Number(sv.amount || 0), 0) / totalAmount) * 100 : 0;
-    const avgPedidosByService = topServicesWithNames.reduce((s, sv) => s + Number(sv.pedidos || 0), 0) / topServicesWithNames.length;
-    const conMasPedidos = [...topServicesWithNames].sort((a, b) => Number(b.pedidos) - Number(a.pedidos))[0];
-    const conMasQty = [...topServicesWithNames].sort((a, b) => Number(b.qty) - Number(a.qty))[0];
-    return { top1pct, top3pct, avgPedidosByService, conMasPedidos, conMasQty, count: topServicesWithNames.length };
-  }, [topServicesWithNames]);
+  const enCurso = !!monthly?.en_curso;
+  const dias = useMemo(() => completarDias(byDay, year, month), [byDay, year, month]);
+  const actividadKpis = useMemo(() => kpisActividad(dias, enCurso), [dias, enCurso]);
+  const insumosKpis = useMemo(() => kpisInsumos(topProducts, monthlyTotals), [topProducts, monthlyTotals]);
+  const serviciosKpis = useMemo(() => kpisServicios(topServicesWithNames, monthlyTotals.amount), [topServicesWithNames, monthlyTotals]);
 
   const goToCurrentMonth = () => { setYear(CURRENT_YEAR); setMonth(CURRENT_MONTH); };
   const goToPreviousMonth = () => { let y = year, m = month - 1; if (m <= 0) { m = 12; y--; } setYear(y); setMonth(m); };
@@ -918,7 +859,7 @@ export default function Reports() {
   const handleExportPdf = () => window.print();
 
   const [exportingImg, setExportingImg] = useState(false);
-  const [imgTarget, setImgTarget]       = useState("resumen"); // qué sección capturar
+  const [imgTarget, setImgTarget]       = useState("rp-section-main"); // qué sección capturar
 
   const exportImage = async (sectionId) => {
     setExportingImg(true);
@@ -969,20 +910,24 @@ export default function Reports() {
     }
   };
 
+  const n = csvNumber;
+  const tx = (v) => String(v ?? "").replace(/[;\r\n]+/g, " ");
+  const csv = (lines) => new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+
   const exportMonthlyCsv = () => {
     if (!monthly) return;
     const lines = [
       `Resumen mensual;${monthLabel}`,
-      `Pedidos;${monthlyTotals.ordersCount}`, `Ítems;${monthlyTotals.itemsCount}`, `Monto;${monthlyTotals.amount}`, "",
-      "Top servicios", "Servicio;Pedidos;Unidades;Monto",
-      ...topServicesWithNames.map(s => [s._label, s.pedidos ?? 0, s.qty ?? 0, s.amount ?? 0].join(";")),
-      "", "Top productos", "Código;Producto;Pedidos;Unidades;Monto",
-      ...topProducts.map(p => [p.code || "", p.name || "", p.pedidos ?? 0, p.qty ?? 0, p.amount ?? 0].join(";")),
+      `Pedidos;${monthlyTotals.ordersCount}`, `Unidades;${monthlyTotals.itemsCount}`, `Monto;${n(monthlyTotals.amount)}`, "",
+      "Servicios", "Servicio;Pedidos;Unidades;Monto",
+      ...topServicesWithNames.map(s => [tx(s._label), s.pedidos ?? 0, s.qty ?? 0, n(s.amount ?? 0)].join(";")),
+      "", "Insumos", "Código;Producto;Pedidos;Unidades;Monto",
+      ...topProducts.map(p => [tx(p.code), tx(p.name), p.pedidos ?? 0, p.qty ?? 0, n(p.amount ?? 0)].join(";")),
       "", "Pedidos por día", "Día;Pedidos;Monto",
-      ...byDay.map(d => [d.day || "", d.pedidos ?? 0, d.monto ?? 0].join(";")),
+      ...dias.map(d => [d.day || "", d.pedidos ?? 0, n(d.monto ?? 0)].join(";")),
     ];
     Object.assign(document.createElement("a"), {
-      href: URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" })),
+      href: URL.createObjectURL(csv(lines)),
       download: `informe_mensual_${year}_${String(month).padStart(2, "0")}.csv`,
     }).click();
   };
@@ -992,21 +937,21 @@ export default function Reports() {
     const lines = [
       `Trazabilidad;${monthLabel}`,
       `Ingresó (ud.);${traceSummary?.totalIncomingQty ?? 0}`,
-      `Ingresó ($);${traceSummary?.totalIncomingAmount ?? 0}`,
+      `Ingresó ($);${n(traceSummary?.totalIncomingAmount ?? 0)}`,
       `Salió (ud.);${traceSummary?.totalOutgoingQty ?? 0}`,
-      `Salió ($);${traceSummary?.totalOutgoingAmount ?? 0}`,
+      `Salió ($);${n(traceSummary?.totalOutgoingAmount ?? 0)}`,
       `Balance (ud.);${traceSummary?.balanceQty ?? 0}`,
       "", "TOP MÁS USADOS", "Producto;Código;Pedidos;Unidades;Monto",
-      ...traceTopUsed.map(r => [r.name, r.code, r.pedidos, r.qty, r.amount].join(";")),
+      ...traceTopUsed.map(r => [tx(r.name), tx(r.code), r.pedidos, r.qty, n(r.amount)].join(";")),
       "", "TOP MÁS CAROS", "Producto;Código;Precio unit.;Stock;Gastado período",
-      ...traceTopExpensive.map(r => [r.name, r.code, r.unitPrice, r.stock, r.totalSpentInPeriod].join(";")),
+      ...traceTopExpensive.map(r => [tx(r.name), tx(r.code), n(r.unitPrice), r.stock, n(r.totalSpentInPeriod)].join(";")),
       "", "DESTINO POR SERVICIO", "Servicio;Pedidos;Unidades;Monto;% Total",
-      ...traceByService.map(r => [r.serviceName, r.pedidos, r.qty, r.amount, r.pctAmount?.toFixed(1)].join(";")),
+      ...traceByService.map(r => [tx(r.serviceName), r.pedidos, r.qty, n(r.amount), n(Math.round(r.pctAmount * 10) / 10)].join(";")),
       "", "RANKING SUPERVISORES", "Solicitante;Pedidos;Unidades;Monto",
-      ...traceSupervisors.map(r => [r.employeeName, r.pedidos, r.qty, r.amount].join(";")),
+      ...traceSupervisors.map(r => [tx(r.employeeName), r.pedidos, r.qty, n(r.amount)].join(";")),
     ];
     Object.assign(document.createElement("a"), {
-      href: URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" })),
+      href: URL.createObjectURL(csv(lines)),
       download: `trazabilidad_${year}_${String(month).padStart(2, "0")}.csv`,
     }).click();
   };
@@ -1015,13 +960,13 @@ export default function Reports() {
     if (!serviceReport || !serviceId) return;
     const sr = serviceReport, t = sr.totals || {};
     const lines = [
-      `Servicio;${sr.service?.name || serviceNameSelected}`, `Mes;${monthLabel}`,
-      `Pedidos;${t.ordersCount ?? 0}`, `Ítems;${t.itemsCount ?? 0}`, `Monto;${t.amount ?? 0}`,
-      "", "Top productos", "Código;Producto;Pedidos;Unidades;Monto",
-      ...(sr.top_products || []).map(p => [p.code || "", p.name || "", p.pedidos ?? 0, p.qty ?? 0, p.amount ?? 0].join(";")),
+      `Servicio;${tx(sr.service?.name || serviceNameSelected)}`, `Mes;${monthLabel}`,
+      `Pedidos;${t.ordersCount ?? 0}`, `Unidades;${t.itemsCount ?? 0}`, `Monto;${n(t.amount ?? 0)}`,
+      "", "Insumos", "Código;Producto;Pedidos;Unidades;Monto",
+      ...(sr.top_products || []).map(p => [tx(p.code), tx(p.name), p.pedidos ?? 0, p.qty ?? 0, n(p.amount ?? 0)].join(";")),
     ];
     Object.assign(document.createElement("a"), {
-      href: URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" })),
+      href: URL.createObjectURL(csv(lines)),
       download: `informe_servicio_${serviceId}_${year}_${String(month).padStart(2, "0")}.csv`,
     }).click();
   };
@@ -1034,8 +979,8 @@ export default function Reports() {
     { label: "Unidades", numeric: true, render: r => niceNumber(r.qty) },
     { label: "Monto", numeric: true, render: r => niceCurrency(r.amount) },
     { label: "% total", numeric: true, render: r => {
-      const pct = monthlyTotals.amount > 0 ? ((Number(r.amount||0)/monthlyTotals.amount)*100).toFixed(1) : "0.0";
-      return <div className="rp-inlinetbar"><div className="rp-inlinetbar-fill" style={{ width:`${pct}%` }} /><span>{pct}%</span></div>;
+      const pct = monthlyTotals.amount > 0 ? (Number(r.amount||0)/monthlyTotals.amount)*100 : 0;
+      return <div className="rp-inlinetbar"><div className="rp-inlinetbar-fill" style={{ width:`${pct}%` }} /><span>{decimal(pct)}%</span></div>;
     }},
   ];
 
@@ -1063,14 +1008,14 @@ export default function Reports() {
         return (
           <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-end" }}>
             <div style={{ height: 6, width: 90, background: "#e5e7eb", borderRadius: 999, overflow: "hidden" }}>
-              <div style={{ height: "100%", width: `${pct}%`, background: "#3b82f6", borderRadius: 999 }} />
+              <div style={{ height: "100%", width: `${pct}%`, background: "var(--azul)", borderRadius: 999 }} />
             </div>
             <span>{niceCurrency(r.amount)}</span>
           </div>
         );
       }
     },
-    { label: "% total", numeric: true, render: r => `${Number(r.pctAmount || 0).toFixed(1)}%` },
+    { label: "% total", numeric: true, render: r => `${decimal(r.pctAmount)}%` },
   ];
 
   const ROL_BADGE = {
@@ -1114,13 +1059,12 @@ export default function Reports() {
   ];
 
   const colsTraceStockAlerts = [
-    { label: "Producto", render: r => <span style={{ fontWeight: 700, color: "#111827" }}>{r.name || "Sin nombre"}</span> },
-    { label: "Stock", numeric: true, render: r => (
-      <span style={{ color: Number(r.stock || 0) < 50 ? "#ef4444" : "#22c55e", fontWeight: 700 }}>
-        {niceNumber(r.stock)} {Number(r.stock || 0) < 50 ? "⚠️" : "✅"}
-      </span>
+    { label: "Producto", render: r => <span style={{ fontWeight: 700 }}>{r.name || "Sin nombre"}</span> },
+    { label: "Stock hoy", numeric: true, render: r => `${niceNumber(r.stock)}${r.dudoso ? " (revisar)" : ""}` },
+    { label: "Se usa por mes", numeric: true, render: r => niceNumber(r.porMes) },
+    { label: "Alcanza para", numeric: true, render: r => (
+      <span style={{ color: r.meses < 1 ? "#b3261e" : "#a85708", fontWeight: 700 }}>{decimal(Math.max(0, r.meses))} meses</span>
     )},
-    { label: "Precio unit.", numeric: true, render: r => niceCurrency(r.unitPrice) },
   ];
 
   /* ================================================================
@@ -1132,8 +1076,10 @@ export default function Reports() {
       {/* HEADER */}
       <header className="reports-page-header">
         <div>
-          <h1>Informes</h1>
-          <p className="reports-page-subtitle">Análisis de pedidos, insumos, trazabilidad y servicios por período.</p>
+          <Link className="inf-link no-print" to="/app/admin/admin?tab=reports">‹ Volver a Informes</Link>
+          <h1>Informe clásico</h1>
+          <p className="reports-page-subtitle">Pedidos ya contabilizados, sin uniformes (tienen su solapa), netos de devoluciones y de lo que quedó pendiente.</p>
+          {demoMode && <p className="state error">MODO DEMO: todos los números de esta pantalla son inventados.</p>}
           <label className="no-print" style={{ display:"inline-flex", alignItems:"center", gap:"0.35rem", fontSize:"0.8rem", color:"#4b5563", marginTop:"0.4rem", userSelect:"none" }}>
             <input type="checkbox" checked={demoMode} onChange={e => setDemoMode(e.target.checked)} style={{ width:14, height:14 }} />
             Modo demo
@@ -1194,7 +1140,7 @@ export default function Reports() {
               disabled={exportingImg || !hasMonthlyData}
               title="Descargar PNG de alta resolución"
             >
-              {exportingImg ? "Generando…" : "🖼️ Imagen PNG"}
+              {exportingImg ? "Generando…" : "Imagen PNG"}
             </button>
           </div>
         </div>
@@ -1216,15 +1162,15 @@ export default function Reports() {
               </div>
               <div className="rp-view-tabs no-print">
                 {[
-                  ["resumen", "🏠 General"],
-                  ["actividad", "📅 Actividad"],
-                  ["insumos", "📦 Insumos"],
-                  ["servicios", "🏥 Servicios"],
-                  ["dias", "📆 Por día"],
-                  ["anual", "📈 Anual"],
-                  ["trazabilidad", "🧭 Trazabilidad"],
-                  ["deposito", "🏭 Depósito Mendoza"],
-                  ["deposito_uniformes", "👕 Depósito Uniformes"],
+                  ["resumen", "General"],
+                  ["actividad", "Actividad"],
+                  ["insumos", "Insumos"],
+                  ["servicios", "Servicios"],
+                  ["dias", "Por día"],
+                  ["anual", "Anual"],
+                  ["trazabilidad", "Trazabilidad"],
+                  ["deposito", "Depósito Mendoza"],
+                  ["deposito_uniformes", "Depósito Uniformes"],
                 ].map(([k, l]) => (
                   <button key={k} type="button" className={`pill${monthlyView === k ? "" : " pill--ghost"}`} onClick={() => setMonthlyView(k)}>{l}</button>
                 ))}
@@ -1240,9 +1186,10 @@ export default function Reports() {
                   ? <DeltaBadge current={monthlyTotals.ordersCount} previous={prevTotals.ordersCount} />
                   : <span style={{ fontSize:"0.72rem", color:"rgba(255,255,255,0.55)", marginTop:2 }}>Sin datos mes anterior</span>
                 }
+                {prevTotals && <div className="reports-summary-sub">{enCurso ? "vs. los mismos días del mes anterior" : "vs. mes anterior"}</div>}
                 {byDay.length > 1 && (
                   <Sparkline
-                    data={byDay}
+                    data={byDay.map(d => ({ pedidos: d.pedidos }))}
                     color="rgba(255,255,255,0.85)"
                     width={90}
                     height={26}
@@ -1263,24 +1210,24 @@ export default function Reports() {
                 <div className="reports-summary-label">Unidades despachadas</div>
                 <div className="reports-summary-value">{niceNumber(monthlyTotals.itemsCount)}</div>
                 {prevTotals && <DeltaBadge current={monthlyTotals.itemsCount} previous={prevTotals.itemsCount} />}
-                <div className="reports-summary-sub">Prom/pedido: <strong>{monthlyTotals.avgItems.toFixed(1)} ítems</strong></div>
+                <div className="reports-summary-sub">Prom/pedido: <strong>{decimal(monthlyTotals.avgItems)} unidades</strong></div>
               </div>
               <div className="reports-summary-card">
                 <div className="reports-summary-label">Días con actividad</div>
                 <div className="reports-summary-value">{actividadKpis.diasConPedidos ?? "—"}<span style={{fontSize:"0.85rem",color:"#6b7280"}}> / {actividadKpis.diasTotal ?? "—"}</span></div>
                 <div className="reports-summary-sub">Día más activo: <strong>{actividadKpis.maxDow ?? "—"}</strong></div>
                 {actividadKpis.tendenciaNum != null && (
-                  <span style={{ color: actividadKpis.tendenciaNum >= 0 ? "#22c55e" : "#ef4444", fontSize:"0.75rem", fontWeight:700 }}>
-                    {actividadKpis.tendenciaNum >= 0 ? "▲" : "▼"} {Math.abs(actividadKpis.tendenciaNum).toFixed(1)}% 2ª vs 1ª quincena
+                  <span style={{ color: actividadKpis.tendenciaNum >= 0 ? "#2f7d46" : "#b3261e", fontSize:"0.75rem", fontWeight:700 }}>
+                    {actividadKpis.tendenciaNum >= 0 ? "▲" : "▼"} {decimal(Math.abs(actividadKpis.tendenciaNum))}% 2ª vs 1ª quincena
                   </span>
                 )}
               </div>
               <div className="reports-summary-card">
                 <div className="reports-summary-label">Variabilidad diaria</div>
-                <div className="reports-summary-value">{actividadKpis.cv != null ? `${actividadKpis.cv.toFixed(0)}%` : "—"}</div>
+                <div className="reports-summary-value">{actividadKpis.cv != null ? `${decimal(actividadKpis.cv, 0)}%` : "—"}</div>
                 <div className="reports-summary-sub" style={{ fontSize:"0.7rem", lineHeight:1.35 }}>
                   {actividadKpis.cv != null && actividadKpis.avg != null
-                    ? `Prom: ${actividadKpis.avg.toFixed(1)} ped/día · CV mide irregularidad día a día`
+                    ? `Prom: ${decimal(actividadKpis.avg)} ped/día · CV mide irregularidad día a día`
                     : "Coef. de variación (CV)"
                   }
                 </div>
@@ -1295,15 +1242,15 @@ export default function Reports() {
                 <div className="reports-summary-sub">insumos = 80% del gasto total</div>
                 {insumosKpis.paretoProducts?.length > 0 && (
                   <div className="rp-pareto-list">
-                    {insumosKpis.paretoProducts.map((p, i) => (
-                      <div key={i} className="rp-pareto-item" title={niceCurrency(p.amount) + " · " + p.pct + "% del total"}>
+                    {insumosKpis.paretoProducts.slice(0, 7).map((p, i) => (
+                      <div key={i} className="rp-pareto-item" title={niceCurrency(p.amount) + " · " + decimal(p.pct) + "% del total"}>
                         <span className="rp-pareto-item-num">{i + 1}</span>
                         <span className="rp-pareto-item-name">{p.name || p.code || "—"}</span>
-                        <span className="rp-pareto-item-pct">{p.pct}%</span>
+                        <span className="rp-pareto-item-pct">{decimal(p.pct)}%</span>
                       </div>
                     ))}
                     <div className="rp-pareto-acum">
-                      Acumulado: <strong>{insumosKpis.paretoProducts[insumosKpis.paretoProducts.length - 1]?.acumPct ?? 0}%</strong> del gasto
+                      {insumosKpis.paretoCount > 7 && <>y {insumosKpis.paretoCount - 7} más en la solapa Insumos · </>}Acumulado: <strong>{decimal(insumosKpis.paretoProducts.at(-1)?.acumPct)}%</strong> del gasto
                     </div>
                   </div>
                 )}
@@ -1311,7 +1258,7 @@ export default function Reports() {
               <div className="reports-summary-card">
                 <div className="reports-summary-label">Servicios activos</div>
                 <div className="reports-summary-value">{serviciosKpis.count ?? "—"}</div>
-                <div className="reports-summary-sub">Top 3: <strong>{serviciosKpis.top3pct != null ? `${serviciosKpis.top3pct.toFixed(0)}%` : "—"}</strong> del monto</div>
+                <div className="reports-summary-sub">Top 3: <strong>{serviciosKpis.top3pct != null ? `${decimal(serviciosKpis.top3pct)}%` : "—"}</strong> del monto</div>
                 {serviciosKpis.top1pct != null && <StatusBadge value={serviciosKpis.top1pct} thresholds={[40, 60]} labels={["Distribuido","Concentrado","Muy concentrado"]} />}
               </div>
               <div className="reports-summary-card">
@@ -1321,13 +1268,14 @@ export default function Reports() {
                 {insumosKpis.masCaro && <div className="reports-summary-sub" style={{fontSize:"0.68rem"}}>Más caro/ud: <strong>{insumosKpis.masCaro.name}</strong></div>}
               </div>
               <div className="reports-summary-card">
-                <div className="reports-summary-label">{monthNameEs(month === 12 ? 1 : month + 1)} {month === 12 ? year + 1 : year}</div>
+                <div className="reports-summary-label">Estimado {monthNameEs(month === 12 ? 1 : month + 1)} {month === 12 ? year + 1 : year}{serviceId ? ` · ${serviceNameSelected}` : ""}</div>
                 <div className="reports-summary-value" style={{ fontSize: "1rem" }}>
                   {loadingForecast ? "Cargando…" : forecast?.forecast?.ordersCount != null ? `${niceNumber(Math.round(forecast.forecast.ordersCount))} ped.` : "—"}
                 </div>
                 <div className="reports-summary-sub">
                   Unidades: <strong>{forecast?.forecast?.itemsCount != null ? niceNumber(Math.round(forecast.forecast.itemsCount)) : "—"}</strong>
                   {" · "}Monto: <strong>{forecast?.forecast?.amount != null ? niceCurrency(forecast.forecast.amount) : "—"}</strong>
+                  <br />Promedio de los últimos meses terminados
                 </div>
               </div>
             </div>
@@ -1341,10 +1289,10 @@ export default function Reports() {
                   <ConcentrationMeter data={topServicesWithNames} valueKey="amount" label="Concentración de gasto por servicio" />
                 </div>
                 <div>
-                  <h3 className="reports-subtitle">Pedidos por día <small style={{color:"#f97316"}}>● días pico</small></h3>
-                  <BarChartByDay data={byDay} />
+                  <h3 className="reports-subtitle">Pedidos por día <small style={{color:"#a85708"}}>● días pico</small></h3>
+                  <BarChartByDay data={dias} />
                   <h3 className="reports-subtitle" style={{ marginTop:"1rem" }}>Promedio por día de semana</h3>
-                  <WeekdayHeatmap data={byDay} />
+                  <WeekdayHeatmap data={dias} />
                 </div>
               </div>
             )}
@@ -1355,13 +1303,13 @@ export default function Reports() {
                 <div className="rp-metric-grid">
                   {[
                     { icon:"📅", val:`${actividadKpis.diasConPedidos ?? "—"} / ${actividadKpis.diasTotal ?? "—"}`, lbl:"Días con al menos un pedido" },
-                    { icon:"📊", val:`${actividadKpis.avg?.toFixed(1) ?? "—"}`, lbl:"Pedidos promedio por día" },
+                    { icon:"📊", val:actividadKpis.avg != null ? decimal(actividadKpis.avg) : "—", lbl:"Pedidos promedio por día corrido" },
                     { icon:"🏆", val:`${actividadKpis.maxDia?.pedidos ?? "—"}`, lbl:`Máximo · ${niceDate(actividadKpis.maxDia?.day)}` },
-                    { icon:"📉", val:`${actividadKpis.minActivo === Infinity ? "—" : actividadKpis.minActivo}`, lbl:"Mínimo en días activos" },
-                    { icon:"〰️", val:`${actividadKpis.cv?.toFixed(1) ?? "—"}%`, lbl:`Variabilidad (CV) · ${!actividadKpis.cv ? "" : actividadKpis.cv < 30 ? "Estable" : actividadKpis.cv < 60 ? "Variable" : "Irregular"}` },
+                    { icon:"📉", val:`${actividadKpis.minActivo ?? "—"}`, lbl:"Mínimo en días activos" },
+                    { icon:"〰️", val:actividadKpis.cv != null ? `${decimal(actividadKpis.cv)}%` : "—", lbl:`Variabilidad (CV) · ${!actividadKpis.cv ? "" : actividadKpis.cv < 40 ? "Estable" : actividadKpis.cv < 70 ? "Variable" : "Irregular"}` },
                     { icon:"📆", val:`${actividadKpis.maxDow ?? "—"}`, lbl:"Día de semana más activo" },
-                    { icon:"📈", val:`${actividadKpis.tendenciaNum != null ? (actividadKpis.tendenciaNum >= 0 ? "+" : "") + actividadKpis.tendenciaNum.toFixed(1) + "%" : "—"}`, lbl:"Tendencia 2ª vs 1ª quincena" },
-                    { icon:"💰", val:`${actividadKpis.montoProm ? niceCurrency(actividadKpis.montoProm) : "—"}`, lbl:"Monto promedio por día" },
+                    { icon:"📈", val:`${actividadKpis.tendenciaNum != null ? (actividadKpis.tendenciaNum >= 0 ? "+" : "") + decimal(actividadKpis.tendenciaNum) + "%" : "—"}`, lbl:"Tendencia 2ª vs 1ª quincena" },
+                    { icon:"💰", val:`${actividadKpis.montoProm ? niceCurrency(actividadKpis.montoProm) : "—"}`, lbl:"Monto promedio por día corrido" },
                   ].map((m, i) => (
                     <div key={i} className="rp-metric-card">
                       <span className="rp-metric-icon">{m.icon}</span>
@@ -1370,12 +1318,12 @@ export default function Reports() {
                   ))}
                 </div>
                 <div className="reports-two-columns" style={{ marginTop:"1.25rem" }}>
-                  <div><h3 className="reports-subtitle">Pedidos por día</h3><BarChartByDay data={byDay} /></div>
-                  <div><h3 className="reports-subtitle">Monto por día</h3><MoneyChartByDay data={byDay} /></div>
+                  <div><h3 className="reports-subtitle">Pedidos por día</h3><BarChartByDay data={dias} /></div>
+                  <div><h3 className="reports-subtitle">Monto por día</h3><MoneyChartByDay data={dias} /></div>
                 </div>
                 <div style={{ marginTop:"1rem" }}>
                   <h3 className="reports-subtitle">Promedio por día de semana</h3>
-                  <WeekdayHeatmap data={byDay} />
+                  <WeekdayHeatmap data={dias} />
                 </div>
                 <div style={{ marginTop:"1rem" }}>
                   <h3 className="reports-subtitle">Tabla diaria completa</h3>
@@ -1383,14 +1331,14 @@ export default function Reports() {
                     <table className="reports-table">
                       <thead><tr><th>Fecha</th><th>Día</th><th className="numeric">Pedidos</th><th className="numeric">Monto</th></tr></thead>
                       <tbody>
-                        {byDay.length === 0 && <tr><td colSpan={4} className="empty">Sin datos.</td></tr>}
-                        {byDay.map(d => {
+                        {dias.length === 0 && <tr><td colSpan={4} className="empty">Sin datos.</td></tr>}
+                        {dias.map(d => {
                           const dt = parseLocalDate(d.day);
                           const dias = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
                           const dow = !Number.isNaN(dt.getTime()) ? dias[dt.getDay()] : "";
                           const isWe = dow === "Dom" || dow === "Sáb";
                           return (
-                            <tr key={d.day} style={isWe ? { color:"#0ea5e9" } : {}}>
+                            <tr key={d.day} style={isWe ? { color:"var(--azul)" } : {}}>
                               <td>{niceDate(d.day)}</td><td>{dow}</td>
                               <td className="numeric">{niceNumber(d.pedidos ?? 0)}</td>
                               <td className="numeric">{niceCurrency(d.monto ?? 0)}</td>
@@ -1409,7 +1357,7 @@ export default function Reports() {
               <div style={{ marginTop:"1rem" }}>
                 <div className="rp-metric-grid">
                   {[
-                    { icon:"📦", val:`${topProducts.length}`, lbl:"Insumos distintos solicitados", highlight: false },
+                    { icon:"📦", val:niceNumber(topProducts.length), lbl:"Insumos distintos solicitados", highlight: false },
                     { icon:"📐", val:`${niceNumber(insumosKpis.totalQty)}`, lbl:"Unidades totales despachadas", highlight: false },
                     { icon:"⚡", val:`${insumosKpis.paretoCount ?? "—"} de ${insumosKpis.paretoTotal ?? "—"}`, lbl:"Pareto: productos = 80% del gasto", highlight: true },
                     { icon:"💲", val:`${insumosKpis.ticketUnitario ? niceCurrency(insumosKpis.ticketUnitario) : "—"}`, lbl:"Costo unitario promedio", highlight: false },
@@ -1423,7 +1371,7 @@ export default function Reports() {
                   ))}
                 </div>
                 <div style={{ marginTop:"1.25rem" }}>
-                  <h3 className="reports-subtitle">Distribución del gasto por insumo</h3>
+                  <h3 className="reports-subtitle">Distribución del gasto por insumo (los 15 primeros)</h3>
                   <HorizontalBarChart data={topProducts.map(p => ({ ...p, _label: p.name || p.code || "—" }))} valueKey="amount" labelKey="_label" valueFormatter={niceCurrency} />
                   <ConcentrationMeter data={topProducts} valueKey="amount" label="Concentración del gasto en insumos" />
                 </div>
@@ -1453,7 +1401,7 @@ export default function Reports() {
                           <div key={i} className="rp-pareto-detail-row">
                             <div className="rp-pareto-detail-rank">
                               <span className="rp-rank-num" style={{
-                                background: i === 0 ? "#fbbf24" : i === 1 ? "#94a3b8" : i === 2 ? "#f97316" : "#e5e7eb",
+                                background: i < 3 ? "var(--profundo)" : "var(--hielo)",
                                 color: i < 3 ? "#fff" : "#374151", width: 26, height: 26, fontSize: "0.75rem"
                               }}>{i + 1}</span>
                             </div>
@@ -1464,20 +1412,20 @@ export default function Reports() {
                             <div className="rp-pareto-detail-bar-wrap">
                               <div className="rp-pareto-detail-bar-bg">
                                 <div className="rp-pareto-detail-bar-prev" style={{ width: `${acumPrev}%` }} />
-                                <div className="rp-pareto-detail-bar-cur" style={{ width: `${p.pct}%`, marginLeft: `${acumPrev}%` }} />
+                                <div className="rp-pareto-detail-bar-cur" style={{ width: `${p.pct}%`, left: `${acumPrev}%` }} />
                               </div>
-                              <span className="rp-pareto-detail-acum">acum. {p.acumPct}%</span>
+                              <span className="rp-pareto-detail-acum">acum. {decimal(p.acumPct)}%</span>
                             </div>
                             <div className="rp-pareto-detail-nums">
                               <span className="rp-pareto-detail-amount">{niceCurrency(p.amount)}</span>
-                              <span className="rp-pareto-detail-pct-badge">{p.pct}% del total</span>
+                              <span className="rp-pareto-detail-pct-badge">{decimal(p.pct)}% del total</span>
                             </div>
                           </div>
                         );
                       })}
                       <div className="rp-pareto-detail-footer">
-                        <span>✅ Estos {insumosKpis.paretoCount} insumos representan el {insumosKpis.paretoProducts[insumosKpis.paretoProducts.length - 1]?.acumPct}% del gasto mensual.</span>
-                        <span>Los restantes {(insumosKpis.paretoTotal || 0) - (insumosKpis.paretoCount || 0)} insumos suman el {100 - (insumosKpis.paretoProducts[insumosKpis.paretoProducts.length - 1]?.acumPct || 0)}%.</span>
+                        <span>✅ Estos {insumosKpis.paretoCount} insumos representan el {decimal(insumosKpis.paretoProducts.at(-1)?.acumPct)}% del gasto mensual.</span>
+                        <span>Los restantes {(insumosKpis.paretoTotal || 0) - (insumosKpis.paretoCount || 0)} insumos suman el {decimal(100 - (insumosKpis.paretoProducts.at(-1)?.acumPct || 0))}%.</span>
                       </div>
                     </div>
                   </div>
@@ -1493,9 +1441,9 @@ export default function Reports() {
                     { icon:"🏥", val:`${serviciosKpis.count ?? "—"}`, lbl:"Servicios con pedidos en el mes", highlight: false },
                     { icon:"🥇", val:`${serviciosKpis.conMasPedidos?._label ?? "—"}`, lbl:`Más pedidos · ${niceNumber(serviciosKpis.conMasPedidos?.pedidos)}`, highlight: true },
                     { icon:"📦", val:`${serviciosKpis.conMasQty?._label ?? "—"}`, lbl:`Más unidades retiradas · ${niceNumber(serviciosKpis.conMasQty?.qty)}`, highlight: true },
-                    { icon:"📊", val:`${serviciosKpis.avgPedidosByService?.toFixed(1) ?? "—"}`, lbl:"Pedidos promedio por servicio", highlight: false },
-                    { icon:"🔝", val:`${serviciosKpis.top1pct?.toFixed(0) ?? "—"}%`, lbl:"% del 1er servicio sobre el total", highlight: false },
-                    { icon:"3️⃣", val:`${serviciosKpis.top3pct?.toFixed(0) ?? "—"}%`, lbl:"% del top 3 sobre el total", highlight: false },
+                    { icon:"📊", val:serviciosKpis.avgPedidosByService != null ? decimal(serviciosKpis.avgPedidosByService) : "—", lbl:"Pedidos promedio por servicio", highlight: false },
+                    { icon:"🔝", val:`${decimal(serviciosKpis.top1pct)}%`, lbl:"% del 1er servicio sobre el total", highlight: false },
+                    { icon:"3️⃣", val:`${decimal(serviciosKpis.top3pct)}%`, lbl:"% del top 3 sobre el total", highlight: false },
                   ].map((m, i) => (
                     <div key={i} className={`rp-metric-card${m.highlight ? " rp-metric-card--highlight" : ""}`}>
                       <span className="rp-metric-icon">{m.icon}</span>
@@ -1510,7 +1458,7 @@ export default function Reports() {
                     <ConcentrationMeter data={topServicesWithNames} valueKey="amount" label="Concentración del gasto" />
                   </div>
                   <div>
-                    <h3 className="reports-subtitle">Por volumen de pedidos</h3>
+                    <h3 className="reports-subtitle">Por volumen de pedidos (los 15 primeros)</h3>
                     <HorizontalBarChart data={topServicesWithNames} valueKey="pedidos" labelKey="_label" valueFormatter={n => `${niceNumber(n)} ped.`} />
                   </div>
                 </div>
@@ -1525,12 +1473,12 @@ export default function Reports() {
             {monthlyView === "dias" && (
               <div style={{ marginTop:"1rem" }}>
                 <div className="reports-two-columns">
-                  <div><h3 className="reports-subtitle">Pedidos por día</h3><BarChartByDay data={byDay} /></div>
-                  <div><h3 className="reports-subtitle">Monto por día</h3><MoneyChartByDay data={byDay} /></div>
+                  <div><h3 className="reports-subtitle">Pedidos por día</h3><BarChartByDay data={dias} /></div>
+                  <div><h3 className="reports-subtitle">Monto por día</h3><MoneyChartByDay data={dias} /></div>
                 </div>
                 <div style={{ marginTop:"1rem" }}>
                   <h3 className="reports-subtitle">Promedio por día de semana</h3>
-                  <WeekdayHeatmap data={byDay} />
+                  <WeekdayHeatmap data={dias} />
                 </div>
                 <div style={{ marginTop:"1rem" }}>
                   <h3 className="reports-subtitle">Tabla completa</h3>
@@ -1538,14 +1486,14 @@ export default function Reports() {
                     <table className="reports-table">
                       <thead><tr><th>Fecha</th><th>Día</th><th className="numeric">Pedidos</th><th className="numeric">Monto</th></tr></thead>
                       <tbody>
-                        {byDay.length === 0 && <tr><td colSpan={4} className="empty">Sin datos.</td></tr>}
-                        {byDay.map(d => {
+                        {dias.length === 0 && <tr><td colSpan={4} className="empty">Sin datos.</td></tr>}
+                        {dias.map(d => {
                           const dt = parseLocalDate(d.day);
                           const dias = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
                           const dow = !Number.isNaN(dt.getTime()) ? dias[dt.getDay()] : "";
                           const isWe = dow === "Dom" || dow === "Sáb";
                           return (
-                            <tr key={d.day} style={isWe ? { color:"#0ea5e9" } : {}}>
+                            <tr key={d.day} style={isWe ? { color:"var(--azul)" } : {}}>
                               <td>{niceDate(d.day)}</td><td>{dow}</td>
                               <td className="numeric">{niceNumber(d.pedidos ?? 0)}</td>
                               <td className="numeric">{niceCurrency(d.monto ?? 0)}</td>
@@ -1566,6 +1514,10 @@ export default function Reports() {
                 {!loadingYearly && !yearly && <div className="state">Sin datos anuales para {year}.</div>}
                 {!loadingYearly && yearly && (
                   <>
+                    <p className="reports-summary-sub">
+                      {serviceId ? `Sólo ${serviceNameSelected}, con todo lo que pidió (también uniformes).` : "Todos los servicios, sin uniformes."}
+                      {prevYearTotals?.ordersCount > 0 && (yearly.en_curso ? ` Se compara contra el mismo tramo de ${year - 1}.` : ` Se compara contra ${year - 1}.`)}
+                    </p>
                     <div className="reports-two-columns">
                       <div><h3 className="reports-subtitle">Pedidos por mes</h3><YearBarChart months={yearlyMonths} valueKey="ordersCount" valueFormatter={(v) => `${niceNumber(v)} ped.`} /></div>
                       <div><h3 className="reports-subtitle">Monto por mes</h3><YearBarChart months={yearlyMonths} valueKey="amount" valueFormatter={niceCurrency} /></div>
@@ -1602,7 +1554,7 @@ export default function Reports() {
 
                 {/* Parámetros configurables */}
                 <div className="rp-trace-params no-print">
-                  <span className="rp-trace-params-label">⚙️ Parámetros del informe:</span>
+                  <span className="rp-trace-params-label">Parámetros del informe:</span>
                   <label className="reports-field" style={{ flexDirection:"row", alignItems:"center", gap:"0.4rem" }}>
                     <span style={{ whiteSpace:"nowrap" }}>Top productos:</span>
                     <select value={traceTopN} onChange={e => setTraceTopN(Number(e.target.value))} style={{ minWidth: 70 }}>
@@ -1611,12 +1563,12 @@ export default function Reports() {
                   </label>
                   <div className="rp-trace-tabs">
                     {[
-                      ["resumen","📊 Resumen"],
-                      ["productos","📦 Productos"],
-                      ["flujo","🔄 Flujo"],
-                      ["servicios","🏥 Servicios"],
-                      ["supervisores","👤 Supervisores"],
-                      ["observaciones","📋 Observaciones"],
+                      ["resumen","Resumen"],
+                      ["productos","Productos"],
+                      ["flujo","Flujo"],
+                      ["servicios","Servicios"],
+                      ["supervisores","Supervisores"],
+                      ["observaciones","Observaciones"],
                     ].map(([k, l]) => (
                       <button key={k} type="button" className={`pill${traceView === k ? "" : " pill--ghost"}`} style={{ fontSize:"0.78rem", padding:"0.35rem 0.7rem" }} onClick={() => setTraceView(k)}>{l}</button>
                     ))}
@@ -1647,7 +1599,7 @@ export default function Reports() {
                         />
                         {traceStockAlerts.length > 0 && (
                           <div style={{ marginTop:"1.25rem" }}>
-                            <h3 className="reports-subtitle">⚠️ Alertas de stock ({traceStockAlerts.length})</h3>
+                            <h3 className="reports-subtitle">Alcanzan para menos de 2 meses, al día de hoy ({traceStockAlerts.length})</h3>
                             <RankTable rows={traceStockAlerts} columns={colsTraceStockAlerts} emptyMsg="Sin alertas." />
                           </div>
                         )}
@@ -1664,7 +1616,7 @@ export default function Reports() {
                         </div>
                         <div className="reports-two-columns" style={{ marginTop:"1rem" }}>
                           <div>
-                            <h3 className="reports-subtitle">🔁 Top {traceTopN} más usados por volumen</h3>
+                            <h3 className="reports-subtitle">Top {traceTopN} más usados por volumen</h3>
                             <TopProductTable
                               rows={traceTopUsed.slice(0, traceTopN).map(r => ({ ...r, _sortVal: r.qty }))}
                               columns={[
@@ -1681,15 +1633,13 @@ export default function Reports() {
                             />
                           </div>
                           <div>
-                            <h3 className="reports-subtitle">💰 Top {traceTopN} más caros por precio unitario</h3>
+                            <h3 className="reports-subtitle">Top {traceTopN} más caros por precio unitario</h3>
                             <TopProductTable
                               rows={traceTopExpensive.slice(0, traceTopN).map(r => ({ ...r, _sortVal: r.unitPrice }))}
                               columns={[
                                 { label: "Precio/ud", render: r => <span className="rp-top-val-currency rp-top-val-highlight">{niceCurrency(r.unitPrice)}</span> },
                                 { label: "Stock", render: r => (
-                                  <span style={{ color: Number(r.stock || 0) < 50 ? "#ef4444" : "#22c55e", fontWeight: 700 }}>
-                                    {niceNumber(r.stock)}{Number(r.stock || 0) < 50 ? " ⚠️" : ""}
-                                  </span>
+                                  <span>{niceNumber(r.stock)}</span>
                                 )},
                                 { label: "Gastado", render: r => <span className="rp-top-val-currency">{niceCurrency(r.totalSpentInPeriod)}</span> },
                               ]}
@@ -1710,7 +1660,7 @@ export default function Reports() {
                               { label: "Producto", key: "name" },
                               { label: "Código", key: "code" },
                               { label: "Pedidos", numeric: true, render: r => niceNumber(r.pedidos) },
-                              { label: "Unidades", numeric: true, render: r => <strong style={{ color:"#0ea5e9" }}>{niceNumber(r.qty)}</strong> },
+                              { label: "Unidades", numeric: true, render: r => <strong style={{ color:"var(--azul)" }}>{niceNumber(r.qty)}</strong> },
                               { label: "Monto período", numeric: true, render: r => niceCurrency(r.amount) },
                               { label: "$/ud promedio", numeric: true, render: r => {
                                 const up = Number(r.qty) > 0 ? Number(r.amount) / Number(r.qty) : 0;
@@ -1727,11 +1677,9 @@ export default function Reports() {
                             columns={[
                               { label: "Producto", render: r => <span style={{ fontWeight: 700 }}>{r.name || "Sin nombre"}</span> },
                               { label: "Código", key: "code" },
-                              { label: "Precio unit.", numeric: true, render: r => <strong style={{ color:"#7c3aed" }}>{niceCurrency(r.unitPrice)}</strong> },
+                              { label: "Precio unit.", numeric: true, render: r => <strong style={{ color:"var(--azul)" }}>{niceCurrency(r.unitPrice)}</strong> },
                               { label: "Stock actual", numeric: true, render: r => (
-                                <span style={{ color: Number(r.stock || 0) < 50 ? "#ef4444" : "#22c55e", fontWeight: 700 }}>
-                                  {niceNumber(r.stock)} {Number(r.stock || 0) < 50 ? "⚠️" : "✅"}
-                                </span>
+                                <span>{niceNumber(r.stock)}</span>
                               )},
                               { label: "Salidas (ud.)", numeric: true, render: r => niceNumber(r.qtyOutInPeriod) },
                               { label: "Gastado período", numeric: true, render: r => <strong>{niceCurrency(r.totalSpentInPeriod)}</strong> },
@@ -1753,7 +1701,7 @@ export default function Reports() {
                         />
                         <div className="reports-two-columns" style={{ marginTop:"1.25rem" }}>
                           <div>
-                            <h3 className="reports-subtitle">📥 Ingresos del período</h3>
+                            <h3 className="reports-subtitle">Ingresos del período</h3>
                             {traceIncoming.length === 0
                               ? <p className="rp-empty-msg">Sin ingresos registrados en el período.</p>
                               : (
@@ -1761,7 +1709,7 @@ export default function Reports() {
                                   rows={traceIncoming}
                                   columns={[
                                     { label: "Producto", key: "name" },
-                                    { label: "Unidades", numeric: true, render: r => <strong style={{ color:"#22c55e" }}>{niceNumber(r.qty)}</strong> },
+                                    { label: "Unidades", numeric: true, render: r => <strong style={{ color:"#2f7d46" }}>{niceNumber(r.qty)}</strong> },
                                     { label: "Precio unit.", numeric: true, render: r => niceCurrency(r.unitPrice) },
                                     { label: "Monto", numeric: true, render: r => niceCurrency(r.amount) },
                                     { label: "Stock actual", numeric: true, render: r => niceNumber(r.stock) },
@@ -1772,13 +1720,13 @@ export default function Reports() {
                             }
                           </div>
                           <div>
-                            <h3 className="reports-subtitle">📤 Salidas del período</h3>
+                            <h3 className="reports-subtitle">Salidas del período</h3>
                             <RankTable
                               rows={traceOutgoing}
                               columns={[
                                 { label: "Producto", key: "name" },
                                 { label: "Pedidos", numeric: true, render: r => niceNumber(r.pedidos) },
-                                { label: "Unidades", numeric: true, render: r => <strong style={{ color:"#ef4444" }}>{niceNumber(r.qty)}</strong> },
+                                { label: "Unidades", numeric: true, render: r => <strong style={{ color:"#b3261e" }}>{niceNumber(r.qty)}</strong> },
                                 { label: "Monto", numeric: true, render: r => niceCurrency(r.amount) },
                               ]}
                               emptyMsg="Sin salidas."
@@ -1819,19 +1767,19 @@ export default function Reports() {
                                         <tr key={pid}>
                                           <td><span className="rp-rank-num" style={{ background:"#f1f5f9", color:"#374151" }}>{i + 1}</span></td>
                                           <td style={{ fontWeight: 600 }}>{name}</td>
-                                          <td className="numeric" style={{ color:"#22c55e", fontWeight:700 }}>{inQty > 0 ? `+${niceNumber(inQty)}` : "—"}</td>
-                                          <td className="numeric" style={{ color:"#ef4444", fontWeight:700 }}>{outQty > 0 ? `-${niceNumber(outQty)}` : "—"}</td>
-                                          <td className="numeric" style={{ fontWeight:700, color: isPos ? "#22c55e" : "#ef4444" }}>
+                                          <td className="numeric" style={{ color:"#2f7d46", fontWeight:700 }}>{inQty > 0 ? `+${niceNumber(inQty)}` : "—"}</td>
+                                          <td className="numeric" style={{ color:"#b3261e", fontWeight:700 }}>{outQty > 0 ? `-${niceNumber(outQty)}` : "—"}</td>
+                                          <td className="numeric" style={{ fontWeight:700, color: isPos ? "#2f7d46" : "#b3261e" }}>
                                             {isPos ? "+" : ""}{niceNumber(diff)}
                                           </td>
                                           <td className="numeric">
                                             {inQty === 0 && outQty > 0
-                                              ? <span className="rp-status-badge" style={{ background:"#fef2f2", color:"#ef4444", borderColor:"#ef4444" }}><span className="rp-status-dot" style={{ background:"#ef4444" }}/>Solo salidas</span>
+                                              ? <span className="rp-status-badge" style={{ background:"#fef2f2", color:"#b3261e", borderColor:"#b3261e" }}><span className="rp-status-dot" style={{ background:"#b3261e" }}/>Solo salidas</span>
                                               : outQty === 0 && inQty > 0
-                                                ? <span className="rp-status-badge" style={{ background:"#f0fdf4", color:"#22c55e", borderColor:"#22c55e" }}><span className="rp-status-dot" style={{ background:"#22c55e" }}/>Solo ingresos</span>
+                                                ? <span className="rp-status-badge" style={{ background:"#f0fdf4", color:"#2f7d46", borderColor:"#2f7d46" }}><span className="rp-status-dot" style={{ background:"#2f7d46" }}/>Solo ingresos</span>
                                                 : diff >= 0
-                                                  ? <span className="rp-status-badge" style={{ background:"#eff6ff", color:"#3b82f6", borderColor:"#3b82f6" }}><span className="rp-status-dot" style={{ background:"#3b82f6" }}/>Superávit</span>
-                                                  : <span className="rp-status-badge" style={{ background:"#fff7ed", color:"#f97316", borderColor:"#f97316" }}><span className="rp-status-dot" style={{ background:"#f97316" }}/>Déficit</span>
+                                                  ? <span className="rp-status-badge" style={{ background:"#eff6ff", color:"var(--azul)", borderColor:"var(--azul)" }}><span className="rp-status-dot" style={{ background:"var(--azul)" }}/>Superávit</span>
+                                                  : <span className="rp-status-badge" style={{ background:"#fff7ed", color:"#a85708", borderColor:"#a85708" }}><span className="rp-status-dot" style={{ background:"#a85708" }}/>Déficit</span>
                                             }
                                           </td>
                                         </tr>
@@ -1851,7 +1799,7 @@ export default function Reports() {
                       <>
                         <div className="reports-insight">
                           {traceByService.length > 0
-                            ? `🏥 ${traceByService.length} servicios con consumo en ${monthLabel}. El de mayor gasto es "${traceByService[0].serviceName}" con ${niceCurrency(traceByService[0].amount)} (${Number(traceByService[0].pctAmount || 0).toFixed(1)}% del total).`
+                            ? `🏥 ${traceByService.filter(s => s.serviceId).length} servicios con consumo en ${monthLabel}. El de mayor gasto es "${traceByService[0].serviceName}" con ${niceCurrency(traceByService[0].amount)} (${decimal(traceByService[0].pctAmount)}% del total).`
                             : "Sin datos de servicios para el período."}
                         </div>
                         <div className="rp-overview-grid" style={{ marginTop:"1rem" }}>
@@ -1860,7 +1808,7 @@ export default function Reports() {
                             <ServicePieChart data={traceByService.map(r => ({ ...r, _label: r.serviceName }))} />
                           </div>
                           <div>
-                            <h3 className="reports-subtitle">Monto por servicio</h3>
+                            <h3 className="reports-subtitle">Monto por servicio (los 15 primeros)</h3>
                             <HorizontalBarChart
                               data={traceByService.map(r => ({ ...r, _label: r.serviceName }))}
                               valueKey="amount" labelKey="_label"
@@ -1885,18 +1833,10 @@ export default function Reports() {
                         </div>
 
                         {/* Desglose por rol */}
-                        {traceSupervisors.some(r => r.rol) && (() => {
-                          const byRol = traceSupervisors.reduce((acc, r) => {
-                            const k = r.rol ? String(r.rol).toLowerCase() : "sin rol";
-                            if (!acc[k]) acc[k] = { rol: r.rol || "Sin rol", personas: 0, pedidos: 0, amount: 0 };
-                            acc[k].personas++;
-                            acc[k].pedidos += r.pedidos;
-                            acc[k].amount  += r.amount;
-                            return acc;
-                          }, {});
+                        {traceByRole.length > 0 && (() => {
                           return (
                             <div className="rp-rol-breakdown">
-                              {Object.values(byRol).map((g, i) => {
+                              {traceByRole.map((g, i) => {
                                 const rolKey = String(g.rol).toLowerCase();
                                 const badge = ROL_BADGE[rolKey] || { color: "#374151", bg: "#f3f4f6" };
                                 return (
@@ -1917,7 +1857,7 @@ export default function Reports() {
                         })()}
 
                         <div style={{ marginTop:"1rem" }}>
-                          <h3 className="reports-subtitle">Monto solicitado por solicitante</h3>
+                          <h3 className="reports-subtitle">Monto solicitado por solicitante (los 15 primeros)</h3>
                           <HorizontalBarChart
                             data={traceSupervisors.map(r => ({ ...r, _label: r.employeeName }))}
                             valueKey="amount" labelKey="_label"
@@ -1925,7 +1865,7 @@ export default function Reports() {
                           />
                         </div>
                         <div style={{ marginTop:"1rem" }}>
-                          <h3 className="reports-subtitle">Pedidos por solicitante</h3>
+                          <h3 className="reports-subtitle">Pedidos por solicitante (los 15 primeros)</h3>
                           <HorizontalBarChart
                             data={traceSupervisors.map(r => ({ ...r, _label: r.employeeName }))}
                             valueKey="pedidos" labelKey="_label"
@@ -1942,8 +1882,8 @@ export default function Reports() {
                     {/* --- SUB-VISTA: OBSERVACIONES --- */}
                     {traceView === "observaciones" && (
                       <>
-                        <div className="reports-insight" style={{ background:"#f0f9ff", borderColor:"#0ea5e9", color:"#0369a1" }}>
-                          📋 Registrá aquí observaciones sobre calidad, rendimiento, vencimientos, devoluciones o cualquier dato relevante del período. Los datos provienen de la tabla de observaciones de tu sistema.
+                        <div className="reports-insight" style={{ background:"#f0f9ff", borderColor:"var(--azul)", color:"#0369a1" }}>
+                          Datos relevantes del período. La app no tiene carga de observaciones.
                         </div>
                         <div className="reports-two-columns" style={{ marginTop:"1rem" }}>
                           <div>
@@ -1951,9 +1891,9 @@ export default function Reports() {
                             <ObservacionesPanel items={traceObservations} />
                           </div>
                           <div>
-                            <h3 className="reports-subtitle">⚠️ Alertas de stock bajo</h3>
+                            <h3 className="reports-subtitle">Alcanzan para menos de 2 meses, al día de hoy</h3>
                             {traceStockAlerts.length === 0
-                              ? <p className="rp-empty-msg">✅ Sin alertas de stock en el período.</p>
+                              ? <p className="rp-empty-msg">Hoy ningún insumo alcanza para menos de 2 meses.</p>
                               : <RankTable rows={traceStockAlerts} columns={colsTraceStockAlerts} emptyMsg="Sin alertas." />
                             }
                             <div style={{ marginTop:"1rem" }}>
@@ -1977,22 +1917,22 @@ export default function Reports() {
                                   <span className="rp-relevant-icon">🏥</span>
                                   <div>
                                     <strong>Servicios abastecidos</strong>
-                                    <p>{traceByService.length} servicios recibieron insumos este mes</p>
+                                    <p>{traceByService.filter(s => s.serviceId).length} servicios recibieron insumos este mes</p>
                                   </div>
                                 </div>
                                 <div className="rp-relevant-item">
                                   <span className="rp-relevant-icon">👤</span>
                                   <div>
                                     <strong>Solicitantes activos</strong>
-                                    <p>{traceSupervisors.length} supervisores realizaron pedidos</p>
+                                    <p>{traceSupervisors.length} personas realizaron pedidos</p>
                                   </div>
                                 </div>
                                 {traceStockAlerts.length > 0 && (
                                   <div className="rp-relevant-item rp-relevant-item--warn">
                                     <span className="rp-relevant-icon">⚠️</span>
                                     <div>
-                                      <strong>Productos con stock bajo</strong>
-                                      <p>{traceStockAlerts.map(a => a.name).join(", ")}</p>
+                                      <strong>Se quedan sin stock en menos de un mes</strong>
+                                      <p>{niceNumber(traceStockAlerts.filter(a => a.meses < 1).length)} insumos</p>
                                     </div>
                                   </div>
                                 )}
@@ -2041,16 +1981,14 @@ export default function Reports() {
                 const sr = serviceReport;
                 const srProds = sr.top_products || [];
                 const srTotal = Number(sr.totals?.amount || 0);
-                const srSorted = [...srProds].sort((a,b) => Number(b.amount)-Number(a.amount));
-                let srAcum=0, srParetoN=0;
-                for (const p of srSorted) { srAcum+=Number(p.amount||0); srParetoN++; if(srTotal>0&&srAcum/srTotal>=0.8) break; }
+                const srParetoN = pareto(srProds, srTotal).length;
                 return (
                   <>
                     <div className="rp-kpi-row" style={{ "--cols":"4" }}>
                       <div className="reports-summary-card reports-summary-card--main">
                         <div className="reports-summary-label">Pedidos del servicio</div>
                         <div className="reports-summary-value">{niceNumber(sr.totals?.ordersCount ?? 0)}</div>
-                        <div className="reports-summary-sub">Ítems: <strong>{niceNumber(sr.totals?.itemsCount ?? 0)}</strong></div>
+                        <div className="reports-summary-sub">Unidades: <strong>{niceNumber(sr.totals?.itemsCount ?? 0)}</strong></div>
                       </div>
                       <div className="reports-summary-card">
                         <div className="reports-summary-label">Monto total</div>
@@ -2058,12 +1996,12 @@ export default function Reports() {
                         <div className="reports-summary-sub">Prom/pedido: <strong>{sr.totals?.ordersCount > 0 ? niceCurrency(srTotal / sr.totals.ordersCount) : "—"}</strong></div>
                       </div>
                       <div className="reports-summary-card">
-                        <div className="reports-summary-label">Presupuesto</div>
+                        <div className="reports-summary-label">Presupuesto del mes{sr.service?.bolsa ? ` · compartido (${sr.service.bolsa})` : ""}</div>
                         <div className="reports-summary-value">{sr.service?.budget != null ? niceCurrency(sr.service.budget) : "—"}</div>
                         {sr.service?.budget > 0 && (
                           <>
-                            <BudgetBar used={srTotal} budget={sr.service.budget} />
-                            <div className="reports-summary-sub">Uso: <strong>{((sr.service.utilization ?? 0)*100).toFixed(1)}%</strong>{(sr.service.utilization ?? 0) >= 0.9 && " ⚠️"}</div>
+                            <BudgetBar used={Number(sr.service.usado ?? srTotal)} budget={sr.service.budget} />
+                            <div className="reports-summary-sub">Usado: <strong>{niceCurrency(sr.service.usado ?? srTotal)}</strong>{sr.service.bolsa ? " entre todos" : ", sin uniformes"}</div>
                           </>
                         )}
                       </div>
@@ -2076,14 +2014,14 @@ export default function Reports() {
 
                     {sr.by_day?.length > 1 && (
                       <div className="reports-two-columns" style={{ marginTop:"1rem" }}>
-                        <div><h3 className="reports-subtitle">Pedidos diarios</h3><BarChartByDay data={sr.by_day} /></div>
-                        <div><h3 className="reports-subtitle">Monto diario</h3><MoneyChartByDay data={sr.by_day} /></div>
+                        <div><h3 className="reports-subtitle">Pedidos diarios</h3><BarChartByDay data={completarDias(sr.by_day, year, month)} /></div>
+                        <div><h3 className="reports-subtitle">Monto diario</h3><MoneyChartByDay data={completarDias(sr.by_day, year, month)} /></div>
                       </div>
                     )}
 
                     <div className="reports-two-columns" style={{ marginTop:"1rem" }}>
                       <div>
-                        <h3 className="reports-subtitle">Top insumos del servicio</h3>
+                        <h3 className="reports-subtitle">Top insumos del servicio (los 15 primeros)</h3>
                         {srProds.length > 0 && <HorizontalBarChart data={srProds.map(p=>({...p,_label:p.name||p.code||"—"}))} valueKey="amount" labelKey="_label" valueFormatter={niceCurrency} />}
                         <ConcentrationMeter data={srProds} valueKey="amount" label="Concentración en insumos de este servicio" />
                       </div>

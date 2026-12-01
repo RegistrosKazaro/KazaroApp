@@ -10,6 +10,9 @@ import {
   getServiceById,
   getEmployeeDisplayName,
   CATEGORIAS_SEPARADAS,
+  grupoDeServicio,
+  gastoDelMesDelGrupo,
+  stockCritico,
 } from "../db.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import {
@@ -53,12 +56,6 @@ function nombreEmpresa(empresaId) {
   return { nombre: `Empresa ${empresaId}`, slug: `empresa${empresaId}` };
 }
 // Filtro SQL por empresa para la tabla dada (si la columna existe)
-// Total del pedido NETO de devoluciones aprobadas. Se usa en lugar de p.Total
-// para que un pedido con devolución no infle los montos de los informes. La
-// devolución se imputa al pedido original (o sea, al mes del pedido).
-const TOTAL_NETO = (alias = "p") =>
-  `(SELECT vn.TotalNeto FROM v_pedidos_neto vn WHERE vn.PedidoID = ${alias}.PedidoID)`;
-
 function empresaFilter(table, empresaId, alias = "") {
   try {
     const cols = _tinfo(table).map(c => c.name.toLowerCase());
@@ -101,6 +98,20 @@ function monthRange(y, m) {
   const end   = new Date(Date.UTC(year, month,     1, 3, 0, 0));
   const fmt   = (d) => d.toISOString().slice(0, 19).replace("T", " ");
   return { year, month, start: fmt(start), end: fmt(end) };
+}
+
+const ahoraUtc = () => new Date().toISOString().slice(0, 19).replace("T", " ");
+
+/**
+ * Hasta dónde comparar el período anterior. Con el mes en curso se toma el
+ * mismo tramo: el día 1 contra un mes entero daba siempre una caída del 99%.
+ */
+function mismoTramo(start, end, anterior) {
+  const ahora = ahoraUtc();
+  if (ahora >= end || ahora <= start) return anterior.end;
+  const ms = (s) => Date.parse(s.replace(" ", "T") + "Z");
+  const tope = new Date(ms(anterior.start) + ms(ahora) - ms(start)).toISOString().slice(0, 19).replace("T", " ");
+  return tope < anterior.end ? tope : anterior.end;
 }
 
 function resolveServiceName(servicioId) {
@@ -264,7 +275,7 @@ router.get("/monthly", mustBeAdmin, (req, res) => {
 
     // Base común: ítems (sin uniformes) unidos a su pedido.
     const DESDE_ITEMS = `FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
-      WHERE p.Fecha >= ? AND p.Fecha < ? ${allExcl}`;
+      WHERE p.Fecha >= ? AND p.Fecha < ? ${allExcl} AND i.Cantidad > 0`;
 
     const totalsDe = (desde, hasta) => {
       const r = runSql(`
@@ -286,7 +297,7 @@ router.get("/monthly", mustBeAdmin, (req, res) => {
       SELECT COALESCE(p.ServicioID,'') AS serviceId, COUNT(DISTINCT p.PedidoID) AS pedidos,
              COALESCE(SUM(i.Cantidad),0) AS qty, COALESCE(SUM(i.Subtotal),0) AS amount
       ${DESDE_ITEMS}
-      GROUP BY p.ServicioID ORDER BY amount DESC LIMIT 10
+      GROUP BY p.ServicioID ORDER BY amount DESC
     `, start, end).map((r) => {
       const amount = Number(r.amount || 0);
       // Presupuesto mensual del servicio, para poder mostrar cuánto lleva
@@ -306,14 +317,14 @@ router.get("/monthly", mustBeAdmin, (req, res) => {
       SELECT COALESCE(i.ProductoID, 0) AS productId, COALESCE(MAX(i.Codigo), '') AS code, COALESCE(MAX(i.Nombre), '') AS name,
              COUNT(DISTINCT i.PedidoID) AS pedidos, COALESCE(SUM(i.Cantidad),0) AS qty, COALESCE(SUM(i.Subtotal),0) AS amount
       ${DESDE_ITEMS}
-      GROUP BY i.ProductoID, LOWER(i.Nombre), LOWER(i.Codigo) ORDER BY amount DESC LIMIT 10
+      GROUP BY i.ProductoID ORDER BY amount DESC
     `, start, end).map((r) => ({
       productId: Number(r.productId || 0), code: String(r.code || ""), name: String(r.name || ""),
       pedidos: Number(r.pedidos || 0), qty: Number(r.qty || 0), amount: Number(r.amount || 0),
     }));
 
     const by_day = runAll(`
-      SELECT SUBSTR(p.Fecha,1,10) AS day, COUNT(DISTINCT p.PedidoID) AS pedidos,
+      SELECT date(p.Fecha, '-3 hours') AS day, COUNT(DISTINCT p.PedidoID) AS pedidos,
              COALESCE(SUM(i.Subtotal),0) AS monto
       ${DESDE_ITEMS}
       GROUP BY day ORDER BY day
@@ -321,12 +332,15 @@ router.get("/monthly", mustBeAdmin, (req, res) => {
 
     const prevMonthRange = (() => { let pm = month - 1, py = year; if (pm <= 0) { pm = 12; py--; } return monthRange(py, pm); })();
 
+    const enCurso = ahoraUtc() < end;
+    const prevHasta = mismoTramo(start, end, prevMonthRange);
+
     const prev_totals = (() => {
-      try { return totalsDe(prevMonthRange.start, prevMonthRange.end); }
+      try { return totalsDe(prevMonthRange.start, prevHasta); }
       catch { return null; }
     })();
 
-    return res.json({ ok: true, period: { year, month, start, end }, totals, top_services, top_products, by_day, prev_totals });
+    return res.json({ ok: true, period: { year, month, start, end }, totals, top_services, top_products, by_day, prev_totals, en_curso: enCurso });
   } catch (e) {
     console.error("[reports] GET /monthly error:", e);
     return res.status(500).json({ error: "No se pudo construir el informe" });
@@ -375,7 +389,7 @@ function totalsForRange(start, end, serviceId, empresaId) {
            COALESCE(SUM(i.Cantidad),0) AS itemsCount,
            COALESCE(SUM(i.Subtotal),0) AS amount
     FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
-    WHERE p.Fecha >= ? AND p.Fecha < ? ${filtroServicio} ${efP} ${sqlExclusions} ${sinCat}
+    WHERE p.Fecha >= ? AND p.Fecha < ? ${filtroServicio} ${efP} ${sqlExclusions} ${sinCat} AND i.Cantidad > 0
   `).get(...params) || {};
 
   return {
@@ -385,11 +399,12 @@ function totalsForRange(start, end, serviceId, empresaId) {
   };
 }
 
-function yearlySummary(year, serviceId, empresaId) {
+function yearlySummary(year, serviceId, empresaId, tope = "9999") {
   const months = Array.from({ length: 12 }, (_, i) => {
     const month = i + 1;
     const range = monthRange(year, month);
-    return { month, ...totalsForRange(range.start, range.end, serviceId, empresaId) };
+    const hasta = range.end < tope ? range.end : tope;
+    return { month, ...totalsForRange(range.start, hasta, serviceId, empresaId) };
   });
   const totals = months.reduce((acc, row) => ({
     ordersCount: acc.ordersCount + Number(row.ordersCount || 0),
@@ -409,8 +424,11 @@ router.get("/yearly", mustBeAdmin, (req, res) => {
     if (!Number.isInteger(year) || year < 2000 || year > 2100) return res.status(400).json({ error: "Parámetro inválido: year" });
 
     const current = yearlySummary(year, serviceId, empresaId);
-    const previous = yearlySummary(year - 1, serviceId, empresaId);
-    return res.json({ ok: true, ...current, serviceId: serviceId || null, prev_year: previous });
+    // Con el año en curso, se compara contra el mismo tramo del año pasado.
+    const ahora = ahoraUtc();
+    const enCurso = ahora < monthRange(year, 12).end;
+    const previous = yearlySummary(year - 1, serviceId, empresaId, enCurso ? `${year - 1}${ahora.slice(4)}` : undefined);
+    return res.json({ ok: true, ...current, serviceId: serviceId || null, prev_year: previous, en_curso: enCurso });
   } catch (e) {
     console.error("[reports] GET /yearly error:", e);
     return res.status(500).json({ error: "No se pudo generar el informe anual" });
@@ -428,7 +446,11 @@ router.get("/forecast", mustBeAdmin, (req, res) => {
     if (!year || !month || month < 1 || month > 12) return res.status(400).json({ error: "Parámetros inválidos: year, month" });
 
     const weights = [0.5, 0.3, 0.2];
-    const p1 = shiftMonth(year, month, -1), p2 = shiftMonth(year, month, -2), p3 = shiftMonth(year, month, -3);
+    // Sólo meses terminados: un mes a medio hacer tira la estimación para abajo.
+    let atras = 1;
+    const cerrado = (n) => { const m = shiftMonth(year, month, -n); return monthRange(m.year, m.month).end <= ahoraUtc(); };
+    while (atras < 24 && !cerrado(atras)) atras += 1;
+    const [p1, p2, p3] = [0, 1, 2].map((n) => shiftMonth(year, month, -atras - n));
     const r1 = monthRange(p1.year, p1.month), r2 = monthRange(p2.year, p2.month), r3 = monthRange(p3.year, p3.month);
 
     const s1 = totalsForRange(r1.start, r1.end, serviceId, empresaId);
@@ -466,16 +488,18 @@ router.get("/traceability", mustBeAdmin, (req, res) => {
     const srv  = resolveServicesTableLocal();
     const emp  = resolveEmployeesTableLocal();
 
-    const { sqlExclusions, params: exclusionParams } = buildGeneralReportFilter();
-    const allExcl = `${ef} ${sqlExclusions}`;
+    const { sqlExclusions, params: exParams } = buildGeneralReportFilter();
+    const cat = filtroItemsSinCategoriaSeparada("i");
+    const exclusionParams = [...exParams, ...cat.params];
+    const allExcl = `${ef} ${sqlExclusions} ${cat.sql} AND i.Cantidad > 0`;
 
     const outgoing = db.prepare(`
-      SELECT i.ProductoID AS productId, COALESCE(NULLIF(TRIM(i.Codigo),''),'') AS code,
-             COALESCE(NULLIF(TRIM(i.Nombre),''),'Sin nombre') AS name,
+      SELECT i.ProductoID AS productId, COALESCE(MAX(TRIM(i.Codigo)),'') AS code,
+             COALESCE(NULLIF(MAX(TRIM(i.Nombre)),''),'Sin nombre') AS name,
              COUNT(DISTINCT p.PedidoID) AS pedidos, COALESCE(SUM(i.Cantidad),0) AS qty, COALESCE(SUM(i.Subtotal),0) AS amount
       FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
       WHERE p.Fecha >= ? AND p.Fecha < ? ${allExcl}
-      GROUP BY i.ProductoID, LOWER(i.Nombre), LOWER(i.Codigo) ORDER BY qty DESC, amount DESC
+      GROUP BY i.ProductoID ORDER BY qty DESC, amount DESC
     `).all(start, end, ...exclusionParams).map((r) => ({
       productId: Number(r.productId || 0), code: String(r.code || ""), name: String(r.name || ""),
       pedidos: Number(r.pedidos || 0), qty: Number(r.qty || 0), amount: Number(r.amount || 0),
@@ -490,14 +514,15 @@ router.get("/traceability", mustBeAdmin, (req, res) => {
     if (prod?.priceCol) {
       const prodInfo = _tinfo(prod.table);
       const prodHasEmpresa = prodInfo.some(c => c.name.toLowerCase() === "empresa_id");
-      const eProd = prodHasEmpresa ? `WHERE p.empresa_id = ${Number(empresaId)}` : "";
+      const eProd = `WHERE COALESCE(p.is_active,1) = 1 ${prodHasEmpresa ? `AND p.empresa_id = ${Number(empresaId)}` : ""}
+          ${cat.sql.replace("i.ProductoID", `p.${prod.idCol}`)}`;
       topExpensive = db.prepare(`
         SELECT p.${prod.idCol} AS productId, COALESCE(NULLIF(TRIM(p.${prod.nameCol}),''),'Sin nombre') AS name,
                ${prod.codeCol ? `COALESCE(NULLIF(TRIM(p.${prod.codeCol}),''),'')` : `''`} AS code,
                COALESCE(p.${prod.priceCol},0) AS unitPrice,
                ${prod.stockCol ? `COALESCE(p.${prod.stockCol},0)` : `0`} AS stock
         FROM ${prod.table} p ${eProd} ORDER BY unitPrice DESC, name ASC LIMIT ?
-      `).all(top).map((r) => ({
+      `).all(...cat.params, top).map((r) => ({
         productId: Number(r.productId || 0), code: String(r.code || ""), name: String(r.name || ""),
         unitPrice: Number(r.unitPrice || 0), stock: Number(r.stock || 0),
         totalSpentInPeriod: outgoing.find(x => String(x.productId) === String(r.productId))?.amount || 0,
@@ -505,30 +530,26 @@ router.get("/traceability", mustBeAdmin, (req, res) => {
       }));
     }
 
-    let incoming = [];
-    if (prod) {
-      incoming = db.prepare(`
-        SELECT inc.product_id AS productId, COALESCE(NULLIF(TRIM(p.${prod.nameCol}),''),'Sin nombre') AS name,
-               ${prod.codeCol ? `COALESCE(NULLIF(TRIM(p.${prod.codeCol}),''),'')` : `''`} AS code,
-               COALESCE(SUM(inc.qty),0) AS qty,
-               ${prod.priceCol ? `COALESCE(p.${prod.priceCol},0)` : `0`} AS unitPrice,
-               ${prod.stockCol ? `COALESCE(p.${prod.stockCol},0)` : `0`} AS stock
-        FROM IncomingStock inc
-        LEFT JOIN ${prod.table} p ON CAST(p.${prod.idCol} AS TEXT) = CAST(inc.product_id AS TEXT)
-        WHERE inc.eta >= ? AND inc.eta < ?
-        GROUP BY inc.product_id, p.${prod.nameCol} ORDER BY qty DESC
-      `).all(start, end).map((r) => ({
-        productId: Number(r.productId || 0), code: String(r.code || ""), name: String(r.name || ""),
-        qty: Number(r.qty || 0), unitPrice: Number(r.unitPrice || 0),
-        amount: Number(r.qty || 0) * Number(r.unitPrice || 0), stock: Number(r.stock || 0),
-      }));
-    }
+    // Lo que entró de verdad: ingresos con factura asociada, que es cuando sube
+    // el stock. Antes se leía IncomingStock, que es lo que está POR llegar.
+    const incoming = db.prepare(`
+      SELECT it.producto_id AS productId, COALESCE(MAX(p.ProductName),'Sin nombre') AS name, COALESCE(MAX(p.Code),'') AS code,
+             SUM(it.cantidad) AS qty, SUM(it.cantidad * COALESCE(it.precio_unitario, p.Precio, 0)) AS amount, COALESCE(MAX(p.Stock),0) AS stock
+      FROM ingreso_items it
+      JOIN ingresos_mercaderia g ON g.id = it.ingreso_id
+      LEFT JOIN Productos p ON p.ProductID = it.producto_id
+      WHERE g.empresa_id = ? AND g.facturado_at >= ? AND g.facturado_at < ? ${cat.sql.replace("i.ProductoID", "it.producto_id")}
+      GROUP BY it.producto_id ORDER BY qty DESC
+    `).all(empresaId, start, end, ...cat.params).map((r) => ({
+      productId: Number(r.productId), code: String(r.code), name: String(r.name),
+      qty: Number(r.qty), amount: Number(r.amount), unitPrice: r.qty ? r.amount / r.qty : 0, stock: Number(r.stock),
+    }));
     const totalIncoming = incoming.reduce((acc, row) => ({ qty: acc.qty + Number(row.qty || 0), amount: acc.amount + Number(row.amount || 0) }), { qty: 0, amount: 0 });
 
     let byService = [];
     if (srv) {
       byService = db.prepare(`
-        SELECT CAST(p.ServicioID AS TEXT) AS serviceId, ${srv.nameExpr} AS serviceName,
+        SELECT CAST(p.ServicioID AS TEXT) AS serviceId, COALESCE(${srv.nameExpr}, 'Sin servicio') AS serviceName,
                COUNT(DISTINCT p.PedidoID) AS pedidos, COALESCE(SUM(i.Cantidad),0) AS qty, COALESCE(SUM(i.Subtotal),0) AS amount
         FROM Pedidos p JOIN v_pedido_items_neto i ON i.PedidoID = p.PedidoID
         LEFT JOIN ${srv.table} s ON CAST(s.${srv.idCol} AS TEXT) = CAST(p.ServicioID AS TEXT)
@@ -540,6 +561,14 @@ router.get("/traceability", mustBeAdmin, (req, res) => {
         pctAmount: totalOutgoing.amount > 0 ? (Number(r.amount || 0) / totalOutgoing.amount) * 100 : 0,
       }));
     }
+
+    // Por el rol de cada pedido: hay gente que pide como supervisor y como administrativo.
+    const byRole = db.prepare(`
+      SELECT COALESCE(NULLIF(LOWER(TRIM(p.Rol)),''),'sin rol') AS rol, COUNT(DISTINCT p.EmpleadoID) AS personas,
+             COUNT(DISTINCT p.PedidoID) AS pedidos, COALESCE(SUM(i.Subtotal),0) AS amount
+      FROM Pedidos p JOIN v_pedido_items_neto i ON i.PedidoID = p.PedidoID
+      WHERE p.Fecha >= ? AND p.Fecha < ? ${allExcl} GROUP BY 1 ORDER BY amount DESC
+    `).all(start, end, ...exclusionParams);
 
     let supervisors = [];
     if (emp) {
@@ -565,23 +594,8 @@ router.get("/traceability", mustBeAdmin, (req, res) => {
       });
     }
 
-    let stockAlerts = [];
-    if (prod?.stockCol) {
-      const usedIds = topUsed.map(x => x.productId).filter(Boolean);
-      if (usedIds.length) {
-        const placeholders = usedIds.map(() => "?").join(",");
-        stockAlerts = db.prepare(`
-          SELECT p.${prod.idCol} AS productId, COALESCE(NULLIF(TRIM(p.${prod.nameCol}),''),'Sin nombre') AS name,
-                 ${prod.codeCol ? `COALESCE(NULLIF(TRIM(p.${prod.codeCol}),''),'')` : `''`} AS code,
-                 COALESCE(p.${prod.stockCol},0) AS stock,
-                 ${prod.priceCol ? `COALESCE(p.${prod.priceCol},0)` : `0`} AS unitPrice
-          FROM ${prod.table} p WHERE p.${prod.idCol} IN (${placeholders}) ORDER BY stock ASC, name ASC
-        `).all(...usedIds).map((r) => ({
-          productId: Number(r.productId || 0), code: String(r.code || ""),
-          name: String(r.name || ""), stock: Number(r.stock || 0), unitPrice: Number(r.unitPrice || 0),
-        }));
-      }
-    }
+    // Lo mismo que muestra Depósito: lo que alcanza para menos de 2 meses, hoy.
+    const stockAlerts = stockCritico(empresaId, 2).items;
 
     return res.json({
       ok: true, period: { year, month, start, end },
@@ -590,7 +604,7 @@ router.get("/traceability", mustBeAdmin, (req, res) => {
         totalOutgoingQty: totalOutgoing.qty, totalOutgoingAmount: totalOutgoing.amount,
         balanceQty: totalIncoming.qty - totalOutgoing.qty, balanceAmount: totalIncoming.amount - totalOutgoing.amount,
       },
-      incoming, outgoing, topUsed, topExpensive, byService, supervisors, stockAlerts,
+      incoming, outgoing, topUsed, topExpensive, byService, byRole, supervisors, stockAlerts,
     });
   } catch (e) {
     console.error("[reports] GET /traceability error:", e);
@@ -606,50 +620,55 @@ router.get("/service/:serviceId", mustBeAdmin, (req, res) => {
 
   const { year, month, start, end } = (() => {
     const r = monthRange(req.query.year, req.query.month);
-    const startQ = req.query.start ? String(req.query.start).trim() + " 00:00:00" : r.start;
-    const endQ   = req.query.end   ? String(req.query.end).trim()   + " 23:59:59" : r.end;
+    const startQ = req.query.start ? rangoUtcAr(String(req.query.start).trim()).desdeUtc : r.start;
+    const endQ   = req.query.end   ? rangoUtcAr(null, String(req.query.end).trim()).hastaUtc : r.end;
     return { ...r, start: startQ, end: endQ };
   })();
 
   try {
     const serviceName = resolveServiceName(servicioId);
 
-    const totals = (() => {
-      const ordersCount = db.prepare(`SELECT COUNT(*) AS c FROM Pedidos p WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(p.ServicioID AS TEXT) = CAST(? AS TEXT) ${ef}`).get(start, end, servicioId)?.c || 0;
-      const itemsCount  = db.prepare(`SELECT COALESCE(SUM(i.Cantidad),0) AS c FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(p.ServicioID AS TEXT) = CAST(? AS TEXT) ${ef}`).get(start, end, servicioId)?.c || 0;
-      const amount      = db.prepare(`SELECT COALESCE(SUM(${TOTAL_NETO()}),0) AS s FROM Pedidos p WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(p.ServicioID AS TEXT) = CAST(? AS TEXT) ${ef}`).get(start, end, servicioId)?.s || 0;
-      return { ordersCount: Number(ordersCount), itemsCount: Number(itemsCount), amount: Number(amount) };
-    })();
+    const BASE = `FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
+      WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(p.ServicioID AS TEXT) = CAST(? AS TEXT) ${ef} AND i.Cantidad > 0`;
+    const sumar = (extra = "", ...params) => db.prepare(`
+      SELECT COUNT(DISTINCT p.PedidoID) AS ordersCount, COALESCE(SUM(i.Cantidad),0) AS itemsCount,
+             COALESCE(SUM(i.Subtotal),0) AS amount ${BASE} ${extra}`).get(start, end, servicioId, ...params);
+    const totals = sumar();
 
     const top_products = db.prepare(`
       SELECT COALESCE(i.ProductoID,0) AS productId, COALESCE(MAX(i.Codigo),'') AS code, COALESCE(MAX(i.Nombre),'') AS name,
              COUNT(DISTINCT i.PedidoID) AS pedidos, COALESCE(SUM(i.Cantidad),0) AS qty, COALESCE(SUM(i.Subtotal),0) AS amount
-      FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
-      WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(p.ServicioID AS TEXT) = CAST(? AS TEXT) ${ef}
-      GROUP BY i.ProductoID, LOWER(i.Nombre), LOWER(i.Codigo) ORDER BY amount DESC LIMIT 15
+      ${BASE}
+      GROUP BY i.ProductoID ORDER BY amount DESC
     `).all(start, end, servicioId).map((r) => ({
       productId: Number(r.productId || 0), code: String(r.code || ""), name: String(r.name || ""),
       pedidos: Number(r.pedidos || 0), qty: Number(r.qty || 0), amount: Number(r.amount || 0),
     }));
 
     const by_day = db.prepare(`
-      SELECT SUBSTR(p.Fecha,1,10) AS day, COUNT(*) AS pedidos, COALESCE(SUM(${TOTAL_NETO()}),0) AS monto
-      FROM Pedidos p WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(p.ServicioID AS TEXT) = CAST(? AS TEXT) ${ef}
+      SELECT date(p.Fecha, '-3 hours') AS day, COUNT(DISTINCT p.PedidoID) AS pedidos, COALESCE(SUM(i.Subtotal),0) AS monto
+      ${BASE}
       GROUP BY day ORDER BY day
     `).all(start, end, servicioId).map((r) => ({ day: r.day, pedidos: Number(r.pedidos || 0), monto: Number(r.monto || 0) }));
 
     const orders = db.prepare(`
-      SELECT p.PedidoID AS id, p.Fecha AS fecha, COALESCE(${TOTAL_NETO()},0) AS total
-      FROM Pedidos p WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(p.ServicioID AS TEXT) = CAST(? AS TEXT) ${ef}
+      SELECT p.PedidoID AS id, datetime(p.Fecha, '-3 hours') AS fecha, COALESCE(SUM(i.Subtotal),0) AS total
+      ${BASE}
+      GROUP BY p.PedidoID
       ORDER BY p.Fecha DESC
     `).all(start, end, servicioId).map((r) => ({ id: Number(r.id), fecha: r.fecha, total: Number(r.total) }));
 
-    const budget      = getBudgetByServiceId(servicioId);
-    const utilization = budget && budget > 0 ? totals.amount / budget : null;
+    // Los uniformes no consumen presupuesto. Si comparte bolsa con otros
+    // servicios, lo que cuenta es lo gastado entre todos.
+    const grupo  = grupoDeServicio(servicioId);
+    const sinCat = filtroItemsSinCategoriaSeparada("i");
+    const budget = grupo ? grupo.presupuesto : getBudgetByServiceId(servicioId);
+    const usado  = grupo ? gastoDelMesDelGrupo(grupo.padreId, start) : sumar(sinCat.sql, ...sinCat.params).amount;
+    const utilization = budget && budget > 0 ? usado / budget : null;
 
     return res.json({
       ok: true, period: { year, month, start, end },
-      service: { id: servicioId, name: serviceName, budget: budget ?? null, utilization },
+      service: { id: servicioId, name: serviceName, budget: budget ?? null, usado, bolsa: grupo?.padre ?? null, utilization },
       totals, top_products, by_day, orders,
     });
   } catch (e) {
@@ -659,9 +678,13 @@ router.get("/service/:serviceId", mustBeAdmin, (req, res) => {
 });
 
 /* ======================= DEPÓSITOS (WAREHOUSES) ======================= */
-router.get("/warehouses", mustBeAdmin, (_req, res) => {
+const depositoDeLaEmpresa = (w, req) => !!db.prepare(
+  `SELECT 1 FROM Servicios WHERE CAST(ServiciosID AS INTEGER) = CAST(? AS INTEGER) AND empresa_id = ?`
+).get(w.linkedServiceId, getEmpresaId(req));
+
+router.get("/warehouses", mustBeAdmin, (req, res) => {
   try {
-    const rows = listWarehouses();
+    const rows = listWarehouses().filter((w) => depositoDeLaEmpresa(w, req));
     return res.json(rows.map(w => ({ id: w.id, name: w.name, linkedServiceId: w.linkedServiceId || null })));
   } catch (e) {
     console.error("[reports] GET /warehouses error:", e);
@@ -674,60 +697,56 @@ router.get("/warehouse/:id", mustBeAdmin, (req, res) => {
   if (!Number.isFinite(warehouseId)) return res.status(400).json({ error: "id de depósito inválido" });
 
   const warehouse = getWarehouseById(warehouseId);
-  if (!warehouse) return res.status(404).json({ error: "Depósito no encontrado" });
+  if (!warehouse || !depositoDeLaEmpresa(warehouse, req)) return res.status(404).json({ error: "Depósito no encontrado" });
 
   const { year, month, start, end } = (() => {
     const r = monthRange(req.query.year, req.query.month);
-    const startQ = req.query.start ? String(req.query.start).trim() + " 00:00:00" : r.start;
-    const endQ   = req.query.end   ? String(req.query.end).trim()   + " 23:59:59" : r.end;
+    const startQ = req.query.start ? rangoUtcAr(String(req.query.start).trim()).desdeUtc : r.start;
+    const endQ   = req.query.end   ? rangoUtcAr(null, String(req.query.end).trim()).hastaUtc : r.end;
     return { ...r, start: startQ, end: endQ };
   })();
 
   try {
-    const totalsOut = db.prepare(`
-      SELECT COUNT(DISTINCT pedido_id) AS ordersCount, COALESCE(SUM(qty), 0) AS itemsCount, COALESCE(SUM(subtotal),0) AS amount
-      FROM warehouse_movements WHERE warehouse_id = ? AND type = 'OUT' AND created_at >= ? AND created_at < ?
-    `).get(warehouseId, start, end) || { ordersCount: 0, itemsCount: 0, amount: 0 };
+    // Entrada = movimientos del propio depósito; salida = los de sus servicios.
+    // Corregir un pedido deja un movimiento al revés (OUT en una entrada): resta,
+    // no es un despacho. Y desde 09/2026 se graban con precio 0: en ese caso
+    // vale el del pedido.
+    const MOV = `(SELECT m.*, es.entrada,
+        m.qty * CASE WHEN (m.type = 'IN') = es.entrada THEN 1 ELSE -1 END AS cant,
+        m.qty * CASE WHEN (m.type = 'IN') = es.entrada THEN 1 ELSE -1 END * COALESCE(NULLIF(m.price,0),
+          (SELECT MAX(i.Precio) FROM PedidoItems i WHERE i.PedidoID = m.pedido_id AND CAST(i.ProductoID AS TEXT) = m.product_id), 0) AS monto
+      FROM warehouse_movements m
+      JOIN warehouses w ON w.id = m.warehouse_id
+      JOIN (SELECT m2.id, CASE WHEN m2.service_id IS NULL THEN m2.type = 'IN'
+              ELSE CAST(m2.service_id AS INTEGER) = CAST(w2.linked_service_id AS INTEGER) END AS entrada
+            FROM warehouse_movements m2 JOIN warehouses w2 ON w2.id = m2.warehouse_id) es ON es.id = m.id
+      WHERE m.warehouse_id = ? AND m.created_at >= ? AND m.created_at < ?)`;
+    const totalMov = (entrada) => {
+      const r = db.prepare(`SELECT COUNT(DISTINCT pedido_id) AS ordersCount, COALESCE(SUM(cant),0) AS itemsCount, COALESCE(SUM(monto),0) AS amount
+        FROM ${MOV} WHERE entrada = ?`).get(warehouseId, start, end, entrada);
+      return { ordersCount: Number(r.ordersCount), itemsCount: Number(r.itemsCount), amount: Number(r.amount) };
+    };
+    const salidas = (sql) => db.prepare(sql).all(warehouseId, start, end);
 
-    const totalsIn = db.prepare(`
-      SELECT COUNT(DISTINCT pedido_id) AS ordersCount, COALESCE(SUM(qty), 0) AS itemsCount, COALESCE(SUM(subtotal),0) AS amount
-      FROM warehouse_movements WHERE warehouse_id = ? AND type = 'IN' AND created_at >= ? AND created_at < ?
-    `).get(warehouseId, start, end) || { ordersCount: 0, itemsCount: 0, amount: 0 };
-
-    const top_products = db.prepare(`
+    const top_products = salidas(`
       SELECT product_id AS productId, COALESCE(MAX(code), '') AS code, COALESCE(MAX(name), '') AS name,
-             COUNT(DISTINCT pedido_id) AS pedidos, COALESCE(SUM(qty), 0) AS qty, COALESCE(SUM(subtotal), 0) AS amount
-      FROM warehouse_movements WHERE warehouse_id = ? AND type = 'OUT' AND created_at >= ? AND created_at < ?
-      GROUP BY product_id, LOWER(COALESCE(name,'')), LOWER(COALESCE(code,'')) ORDER BY amount DESC, qty DESC LIMIT 15
-    `).all(warehouseId, start, end).map(r => ({
-      productId: r.productId, code: String(r.code || ""), name: String(r.name || ""),
-      pedidos: Number(r.pedidos || 0), qty: Number(r.qty || 0), amount: Number(r.amount || 0),
-    }));
+             COUNT(DISTINCT pedido_id) AS pedidos, SUM(cant) AS qty, SUM(monto) AS amount
+      FROM ${MOV} WHERE entrada = 0 GROUP BY product_id HAVING SUM(cant) > 0 ORDER BY amount DESC, qty DESC`);
 
-    const by_service = db.prepare(`
-      SELECT CAST(service_id AS TEXT) AS serviceId, COUNT(DISTINCT pedido_id) AS pedidos, COALESCE(SUM(qty), 0) AS qty, COALESCE(SUM(subtotal), 0) AS amount
-      FROM warehouse_movements WHERE warehouse_id = ? AND type = 'OUT' AND created_at >= ? AND created_at < ? AND service_id IS NOT NULL
-      GROUP BY service_id ORDER BY amount DESC
-    `).all(warehouseId, start, end).map(r => ({
-      serviceId: r.serviceId, serviceName: resolveServiceName(r.serviceId),
-      pedidos: Number(r.pedidos || 0), qty: Number(r.qty || 0), amount: Number(r.amount || 0),
-    }));
+    const by_service = salidas(`
+      SELECT CAST(service_id AS TEXT) AS serviceId, COUNT(DISTINCT pedido_id) AS pedidos, SUM(cant) AS qty, SUM(monto) AS amount
+      FROM ${MOV} WHERE entrada = 0 GROUP BY service_id HAVING SUM(cant) > 0 ORDER BY amount DESC`)
+      .map((r) => ({ ...r, serviceName: resolveServiceName(r.serviceId) }));
 
-    const by_day = db.prepare(`
-      SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(DISTINCT pedido_id) AS pedidos, COALESCE(SUM(subtotal), 0) AS monto, COALESCE(SUM(qty), 0) AS qty
-      FROM warehouse_movements WHERE warehouse_id = ? AND type = 'OUT' AND created_at >= ? AND created_at < ?
-      GROUP BY day ORDER BY day
-    `).all(warehouseId, start, end).map(r => ({ day: r.day, pedidos: Number(r.pedidos || 0), monto: Number(r.monto || 0), qty: Number(r.qty || 0) }));
+    const by_day = salidas(`
+      SELECT date(created_at, '-3 hours') AS day, COUNT(DISTINCT pedido_id) AS pedidos, SUM(monto) AS monto, SUM(cant) AS qty
+      FROM ${MOV} WHERE entrada = 0 GROUP BY day ORDER BY day`);
 
-    const orders = db.prepare(`
-      SELECT m.pedido_id AS id, MIN(m.created_at) AS fecha, CAST(MAX(m.service_id) AS TEXT) AS serviceId,
-             COALESCE(SUM(m.subtotal), 0) AS total, COALESCE(SUM(m.qty), 0) AS qty
-      FROM warehouse_movements m WHERE m.warehouse_id = ? AND m.type = 'OUT' AND m.created_at >= ? AND m.created_at < ? AND m.pedido_id IS NOT NULL
-      GROUP BY m.pedido_id ORDER BY fecha DESC
-    `).all(warehouseId, start, end).map(r => ({
-      id: Number(r.id), fecha: r.fecha, serviceId: r.serviceId, serviceName: resolveServiceName(r.serviceId),
-      total: Number(r.total || 0), qty: Number(r.qty || 0),
-    }));
+    const orders = salidas(`
+      SELECT pedido_id AS id, datetime(MIN(created_at), '-3 hours') AS fecha, CAST(MAX(service_id) AS TEXT) AS serviceId,
+             SUM(monto) AS total, SUM(cant) AS qty
+      FROM ${MOV} WHERE entrada = 0 AND pedido_id IS NOT NULL GROUP BY pedido_id HAVING SUM(cant) > 0 ORDER BY fecha DESC`)
+      .map((r) => ({ ...r, serviceName: resolveServiceName(r.serviceId) }));
 
     const current_stock = db.prepare(`
       SELECT ws.product_id AS productId, COALESCE(ws.qty, 0) AS qty,
@@ -742,8 +761,8 @@ router.get("/warehouse/:id", mustBeAdmin, (req, res) => {
       ok: true, period: { year, month, start, end },
       warehouse: { id: warehouse.id, name: warehouse.name, linkedServiceId: warehouse.linkedServiceId || null },
       child_services,
-      totals: { ordersCount: Number(totalsOut.ordersCount || 0), itemsCount: Number(totalsOut.itemsCount || 0), amount: Number(totalsOut.amount || 0) },
-      totals_in: { ordersCount: Number(totalsIn.ordersCount || 0), itemsCount: Number(totalsIn.itemsCount || 0), amount: Number(totalsIn.amount || 0) },
+      totals: totalMov(0),
+      totals_in: totalMov(1),
       top_products, by_service, by_day, orders, current_stock,
     });
   } catch (e) {
@@ -758,7 +777,8 @@ router.get("/category/by-name/:name", mustBeAdmin, (req, res) => {
   if (!rawName) return res.status(400).json({ error: "nombre de categoría requerido" });
 
   const empresaId = getEmpresaId(req);
-  const ef        = empresaFilter("Pedidos", empresaId, "p");
+  const { sqlExclusions, params: exParams } = buildGeneralReportFilter();
+  const ef = `${empresaFilter("Pedidos", empresaId, "p")} ${sqlExclusions} AND i.Cantidad > 0`;
 
   const normalize = (s) => String(s || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
 
@@ -783,8 +803,8 @@ router.get("/category/by-name/:name", mustBeAdmin, (req, res) => {
 
   const { year, month, start, end } = (() => {
     const r = monthRange(req.query.year, req.query.month);
-    const startQ = req.query.start ? String(req.query.start).trim() + " 00:00:00" : r.start;
-    const endQ   = req.query.end   ? String(req.query.end).trim()   + " 23:59:59" : r.end;
+    const startQ = req.query.start ? rangoUtcAr(String(req.query.start).trim()).desdeUtc : r.start;
+    const endQ   = req.query.end   ? rangoUtcAr(null, String(req.query.end).trim()).hastaUtc : r.end;
     return { ...r, start: startQ, end: endQ };
   })();
 
@@ -803,7 +823,7 @@ router.get("/category/by-name/:name", mustBeAdmin, (req, res) => {
       FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
       JOIN ${prod.table} pr ON CAST(pr.${prod.idCol} AS TEXT) = CAST(i.ProductoID AS TEXT)
       WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(pr.${catCol} AS TEXT) IN (${catPlaceholders}) ${ef}
-    `).get(start, end, ...categoryIds) || { ordersCount: 0, itemsCount: 0, amount: 0 };
+    `).get(start, end, ...categoryIds, ...exParams) || { ordersCount: 0, itemsCount: 0, amount: 0 };
 
     const top_products = db.prepare(`
       SELECT i.ProductoID AS productId, COALESCE(MAX(i.Codigo), '') AS code, COALESCE(MAX(i.Nombre), '') AS name,
@@ -811,8 +831,8 @@ router.get("/category/by-name/:name", mustBeAdmin, (req, res) => {
       FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
       JOIN ${prod.table} pr ON CAST(pr.${prod.idCol} AS TEXT) = CAST(i.ProductoID AS TEXT)
       WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(pr.${catCol} AS TEXT) IN (${catPlaceholders}) ${ef}
-      GROUP BY i.ProductoID, LOWER(COALESCE(i.Nombre,'')), LOWER(COALESCE(i.Codigo,'')) ORDER BY amount DESC, qty DESC LIMIT 15
-    `).all(start, end, ...categoryIds).map(r => ({
+      GROUP BY i.ProductoID ORDER BY amount DESC, qty DESC
+    `).all(start, end, ...categoryIds, ...exParams).map(r => ({
       productId: r.productId, code: String(r.code || ""), name: String(r.name || ""),
       pedidos: Number(r.pedidos || 0), qty: Number(r.qty || 0), amount: Number(r.amount || 0),
     }));
@@ -821,28 +841,28 @@ router.get("/category/by-name/:name", mustBeAdmin, (req, res) => {
       SELECT CAST(p.ServicioID AS TEXT) AS serviceId, COUNT(DISTINCT p.PedidoID) AS pedidos, COALESCE(SUM(i.Cantidad), 0) AS qty, COALESCE(SUM(i.Subtotal), 0) AS amount
       FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
       JOIN ${prod.table} pr ON CAST(pr.${prod.idCol} AS TEXT) = CAST(i.ProductoID AS TEXT)
-      WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(pr.${catCol} AS TEXT) IN (${catPlaceholders}) AND p.ServicioID IS NOT NULL ${ef}
+      WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(pr.${catCol} AS TEXT) IN (${catPlaceholders}) ${ef}
       GROUP BY p.ServicioID ORDER BY amount DESC
-    `).all(start, end, ...categoryIds).map(r => ({
+    `).all(start, end, ...categoryIds, ...exParams).map(r => ({
       serviceId: r.serviceId, serviceName: resolveServiceName(r.serviceId),
       pedidos: Number(r.pedidos || 0), qty: Number(r.qty || 0), amount: Number(r.amount || 0),
     }));
 
     const by_day = db.prepare(`
-      SELECT SUBSTR(p.Fecha, 1, 10) AS day, COUNT(DISTINCT p.PedidoID) AS pedidos, COALESCE(SUM(i.Subtotal), 0) AS monto, COALESCE(SUM(i.Cantidad), 0) AS qty
+      SELECT date(p.Fecha, '-3 hours') AS day, COUNT(DISTINCT p.PedidoID) AS pedidos, COALESCE(SUM(i.Subtotal), 0) AS monto, COALESCE(SUM(i.Cantidad), 0) AS qty
       FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
       JOIN ${prod.table} pr ON CAST(pr.${prod.idCol} AS TEXT) = CAST(i.ProductoID AS TEXT)
       WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(pr.${catCol} AS TEXT) IN (${catPlaceholders}) ${ef}
       GROUP BY day ORDER BY day
-    `).all(start, end, ...categoryIds).map(r => ({ day: r.day, pedidos: Number(r.pedidos || 0), monto: Number(r.monto || 0), qty: Number(r.qty || 0) }));
+    `).all(start, end, ...categoryIds, ...exParams).map(r => ({ day: r.day, pedidos: Number(r.pedidos || 0), monto: Number(r.monto || 0), qty: Number(r.qty || 0) }));
 
     const orders = db.prepare(`
-      SELECT p.PedidoID AS id, p.Fecha AS fecha, CAST(p.ServicioID AS TEXT) AS serviceId, COALESCE(SUM(i.Subtotal), 0) AS total, COALESCE(SUM(i.Cantidad), 0) AS qty
+      SELECT p.PedidoID AS id, datetime(p.Fecha, '-3 hours') AS fecha, CAST(p.ServicioID AS TEXT) AS serviceId, COALESCE(SUM(i.Subtotal), 0) AS total, COALESCE(SUM(i.Cantidad), 0) AS qty
       FROM v_pedido_items_neto i JOIN Pedidos p ON p.PedidoID = i.PedidoID
       JOIN ${prod.table} pr ON CAST(pr.${prod.idCol} AS TEXT) = CAST(i.ProductoID AS TEXT)
       WHERE p.Fecha >= ? AND p.Fecha < ? AND CAST(pr.${catCol} AS TEXT) IN (${catPlaceholders}) ${ef}
       GROUP BY p.PedidoID ORDER BY p.Fecha DESC
-    `).all(start, end, ...categoryIds).map(r => ({
+    `).all(start, end, ...categoryIds, ...exParams).map(r => ({
       id: Number(r.id), fecha: r.fecha, serviceId: r.serviceId, serviceName: resolveServiceName(r.serviceId),
       total: Number(r.total || 0), qty: Number(r.qty || 0),
     }));
@@ -851,7 +871,7 @@ router.get("/category/by-name/:name", mustBeAdmin, (req, res) => {
       SELECT pr.${prod.idCol} AS productId, COALESCE(NULLIF(TRIM(pr.${prod.nameCol}), ''), 'Sin nombre') AS name,
         ${prod.codeCol ? `COALESCE(NULLIF(TRIM(pr.${prod.codeCol}), ''), '')` : `''`} AS code,
         COALESCE(pr.${prod.stockCol}, 0) AS stock
-      FROM ${prod.table} pr WHERE CAST(pr.${catCol} AS TEXT) IN (${catPlaceholders}) ORDER BY name COLLATE NOCASE
+      FROM ${prod.table} pr WHERE CAST(pr.${catCol} AS TEXT) IN (${catPlaceholders}) AND COALESCE(pr.is_active,1) = 1 ORDER BY name COLLATE NOCASE
     `).all(...categoryIds).map(r => ({ productId: r.productId, name: String(r.name || ""), code: String(r.code || ""), stock: Number(r.stock || 0) })) : [];
 
     return res.json({
@@ -1001,14 +1021,15 @@ function construirPanel(req) {
        los montos de arriba, en cambio, va al mes del pedido original. */
     const precios = `(SELECT PedidoID, ProductoID, MAX(Nombre) AS Nombre, MAX(Precio) AS Precio
                       FROM PedidoItems GROUP BY PedidoID, ProductoID)`;
+    const catDev = { ...cat, sql: cat.sql.replace("i.ProductoID", "d.producto_id") };
     const dev = db.prepare(`
       SELECT LOWER(COALESCE(d.estado,'')) AS estado, COUNT(*) AS cantidad,
              COALESCE(SUM(d.cantidad),0) AS unidades,
              COALESCE(SUM(d.cantidad * COALESCE(pi.Precio,0)),0) AS monto
       FROM devoluciones d
       LEFT JOIN ${precios} pi ON pi.PedidoID = d.pedido_id AND pi.ProductoID = d.producto_id
-      WHERE d.fecha_solicitud >= ? AND d.fecha_solicitud < ? AND COALESCE(d.empresa_id,1) = ?
-      GROUP BY LOWER(COALESCE(d.estado,''))`).all(desdeUtc, hastaUtc, empresaId);
+      WHERE d.fecha_solicitud >= ? AND d.fecha_solicitud < ? AND COALESCE(d.empresa_id,1) = ? ${catDev.sql}
+      GROUP BY LOWER(COALESCE(d.estado,''))`).all(desdeUtc, hastaUtc, empresaId, ...catDev.params);
 
     const devTop = db.prepare(`
       SELECT CAST(d.producto_id AS TEXT) AS id, COALESCE(MAX(pi.Nombre),'') AS nombre,
@@ -1017,8 +1038,8 @@ function construirPanel(req) {
       FROM devoluciones d
       LEFT JOIN ${precios} pi ON pi.PedidoID = d.pedido_id AND pi.ProductoID = d.producto_id
       WHERE d.fecha_solicitud >= ? AND d.fecha_solicitud < ? AND COALESCE(d.empresa_id,1) = ?
-        AND LOWER(COALESCE(d.estado,'')) = 'aprobada'
-      GROUP BY d.producto_id ORDER BY monto DESC LIMIT 10`).all(desdeUtc, hastaUtc, empresaId);
+        AND LOWER(COALESCE(d.estado,'')) = 'aprobada' ${catDev.sql}
+      GROUP BY d.producto_id ORDER BY monto DESC LIMIT 10`).all(desdeUtc, hastaUtc, empresaId, ...catDev.params);
 
     const devServicios = db.prepare(`
       SELECT COALESCE(NULLIF(TRIM(s.ServicioNombre),''),'Sin servicio') AS nombre,
@@ -1027,8 +1048,8 @@ function construirPanel(req) {
       JOIN Pedidos p ON p.PedidoID = d.pedido_id
       LEFT JOIN Servicios s ON s.ServiciosID = p.ServicioID
       WHERE d.fecha_solicitud >= ? AND d.fecha_solicitud < ? AND COALESCE(d.empresa_id,1) = ?
-        AND LOWER(COALESCE(d.estado,'')) = 'aprobada'
-      GROUP BY p.ServicioID ORDER BY unidades DESC LIMIT 10`).all(desdeUtc, hastaUtc, empresaId);
+        AND LOWER(COALESCE(d.estado,'')) = 'aprobada' ${catDev.sql}
+      GROUP BY p.ServicioID ORDER BY unidades DESC LIMIT 10`).all(desdeUtc, hastaUtc, empresaId, ...catDev.params);
 
     const porEstado = (e) => dev.find((d) => d.estado === e) || {};
     const aprobadas = porEstado("aprobada");
