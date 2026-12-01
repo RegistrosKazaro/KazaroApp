@@ -180,3 +180,53 @@ describe("Movimientos entre depósitos", () => {
     expect(await screen.findByText("No hay movimientos en ese rango de fechas.")).toBeTruthy();
   });
 });
+
+describe("Control de lo cargado en Flexxus", () => {
+  const conCarga = (estados) => {
+    api.put = vi.fn().mockResolvedValue({ data: { ok: true } });
+    const filas = FILAS.map((f, i) => ({ ...f, carga: estados[i] }));
+    api.get.mockImplementation((url) => Promise.resolve(
+      url === "/deposito/movimientos/depositos" ? { data: { depositos: [] } }
+        : respuesta(filas, { controlaCarga: true, faltanCargar: 2 })));
+    render(<MovimientosDeposito />);
+    return userEvent.setup({ delay: null });
+  };
+
+  it("apagado: no muestra nada de esto", async () => {
+    render(<MovimientosDeposito />);
+    await screen.findByText("#0001444");
+    expect(screen.queryByText("En Flexxus")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Falta cargar/)).not.toBeInTheDocument();
+  });
+
+  it("marca, desmarca y avisa si cambió; lo anterior al corte no se toca", async () => {
+    const user = conCarga(["no", "si", "cambio"]);
+    await user.click(await screen.findByRole("button", { name: "Marcar #0001444 como cargado" }));
+    expect(api.put).toHaveBeenCalledWith("/deposito/movimientos/d1444/cargado", { cargado: true });
+    await user.click(await screen.findByRole("button", { name: "Desmarcar #0001437" }));
+    expect(api.put).toHaveBeenLastCalledWith("/deposito/movimientos/v1437/cargado", { cargado: false });
+    expect(screen.getByText(/Cambió después de cargarlo/)).toBeInTheDocument();
+  });
+
+  it("los anteriores al corte no tienen botón", async () => {
+    conCarga([null, null, null]);
+    await screen.findByText("En Flexxus");
+    expect(screen.queryByRole("button", { name: /cargado/ })).not.toBeInTheDocument();
+  });
+
+  it("'Falta cargar' los pide todos, sin límite de fecha", async () => {
+    const user = conCarga(["no", "si", "cambio"]);
+    await user.click(await screen.findByRole("button", { name: "Falta cargar en Flexxus (2)" }));
+    await waitFor(() => {
+      const p = api.get.mock.calls.filter(([u]) => u === "/deposito/movimientos").at(-1)[1].params;
+      expect(p).toMatchObject({ carga: "pendientes", desde: undefined, hasta: undefined });
+    });
+  });
+
+  it("si no se pudo guardar, lo dice", async () => {
+    const user = conCarga(["no", "si", "cambio"]);
+    api.put.mockRejectedValue({ response: { data: { error: "No se pudo guardar" } } });
+    await user.click(await screen.findByRole("button", { name: "Marcar #0001444 como cargado" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo guardar");
+  });
+});

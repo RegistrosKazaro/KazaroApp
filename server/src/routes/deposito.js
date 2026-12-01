@@ -30,6 +30,9 @@ import { fmtAr, ahoraUtcSql } from "../utils/fechas.js";
 import { sinAcentosSql, normalizarBusqueda } from "../utils/busqueda.js";
 import * as picking from "../picking.js";
 import * as movimientos from "../integrations/flexxusMovimientos.js";
+import { corteUtc, ensureTablasCargados, estadosDeCarga, marcarCargado } from "../integrations/flexxusCargados.js";
+
+ensureTablasCargados(db);
 import * as ingresos from "../ingresos.js"
 
 const router = Router();
@@ -1326,8 +1329,13 @@ router.get("/devoluciones/remito/:numero", mustWarehouse, (req, res) => {
 router.get("/movimientos", mustWarehouse, (req, res) => {
   try {
     const q = req.query || {};
+    // Sólo Kazaro usa Flexxus, y sólo si ya se definió la fecha de corte.
+    const corte = getEmpresaId(req) === 1 ? corteUtc() : null;
+    const estados = corte ? estadosDeCarga(db, corte) : new Map();
+    const faltan = [...estados].filter(([, e]) => e !== "si").map(([c]) => c);
     const datos = movimientos.listar(db, {
       empresaId: getEmpresaId(req),
+      claves: corte && q.carga === "pendientes" ? faltan : null,
       tipo: q.tipo || null,
       desde: q.desde || null,
       hasta: q.hasta || null,
@@ -1338,11 +1346,32 @@ router.get("/movimientos", mustWarehouse, (req, res) => {
     });
     for (const r of datos.rows) {
       r.responsable = r.empleadoId ? getEmployeeDisplayName(r.empleadoId) : null;
+      r.carga = estados.get(r.clave) ?? null;
     }
-    res.json(datos);
+    res.json(corte ? { ...datos, controlaCarga: true, faltanCargar: faltan.length } : datos);
   } catch (e) {
     console.error("[deposito/movimientos]", e?.message || e);
     res.status(500).json({ error: "No se pudieron leer los movimientos" });
+  }
+});
+
+// Tildar que un movimiento ya se cargó en Flexxus. No escribe nada allá.
+router.put("/movimientos/:clave/cargado", mustWarehouse, (req, res) => {
+  try {
+    const corte = getEmpresaId(req) === 1 ? corteUtc() : null;
+    if (!corte) return res.status(400).json({ error: "El control de carga en Flexxus no está activo" });
+    if (typeof req.body?.cargado !== "boolean") return res.status(400).json({ error: "Falta decir si está cargado" });
+    const usuario = req.user?.username || req.user?.email || null;
+    const r = marcarCargado(db, corte, req.params.clave, req.body.cargado, usuario);
+    if (!r.ok) return res.status(404).json({ error: r.error });
+    audit({
+      empresaId: 1, usuario, accion: "update", entidad: "MovimientoFlexxus", entidadId: String(req.params.clave),
+      detalle: req.body.cargado ? "Marcado como cargado en Flexxus" : "Desmarcado",
+    });
+    res.json(r);
+  } catch (e) {
+    console.error("[deposito/movimientos/cargado]", e?.message || e);
+    res.status(500).json({ error: "No se pudo guardar" });
   }
 });
 

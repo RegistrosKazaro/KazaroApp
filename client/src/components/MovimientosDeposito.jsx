@@ -29,17 +29,46 @@ const TIPOS = [
 /** El lado del servicio: el destino de una salida, el origen de una devolución. */
 const ladoServicio = (r) => (r.tipo === "salida" ? r.destino : r.origen);
 
+/** Si el movimiento ya está en Flexxus. Los anteriores a la fecha de corte no se controlan. */
+function Carga({ fila, ocupado, onMarcar }) {
+  if (!fila.carga) return <span className="mov-insumos">—</span>;
+  const numero = `#${pad7(fila.pedidoId)}`;
+  if (fila.carga === "si") {
+    return (
+      <>
+        <span className="mov-badge mov-badge--entrada">✓ Cargado</span>{" "}
+        <button type="button" className="mov-detalle-btn" disabled={ocupado}
+                aria-label={`Desmarcar ${numero}`} onClick={() => onMarcar(fila, false)}>
+          Desmarcar
+        </button>
+      </>
+    );
+  }
+  return (
+    <>
+      {fila.carga === "cambio" && (
+        <div className="deposito-badge deposito-badge--warning">Cambió después de cargarlo: corregilo en Flexxus</div>
+      )}
+      <button type="button" className="pill pill--ghost" disabled={ocupado}
+              aria-label={`Marcar ${numero} como cargado`} onClick={() => onMarcar(fila, true)}>
+        {fila.carga === "cambio" ? "Ya lo corregí" : "Marcar cargado"}
+      </button>
+    </>
+  );
+}
+
 export default function MovimientosDeposito() {
   const [filtros, setFiltros] = useState({
-    tipo: "", desde: HACE_UN_MES(), hasta: HOY(), deposito: "", q: "",
+    tipo: "", desde: HACE_UN_MES(), hasta: HOY(), deposito: "", q: "", carga: "",
   });
   const [rows, setRows] = useState([]);
-  const [resumen, setResumen] = useState({ total: 0, porTipo: null });
+  const [resumen, setResumen] = useState({ total: 0, porTipo: null, controlaCarga: false, faltanCargar: 0 });
   const [depositos, setDepositos] = useState([]);
   const [abierto, setAbierto] = useState(null);     // clave de la fila abierta
   const [detalle, setDetalle] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [err, setErr] = useState("");
+  const [marcando, setMarcando] = useState(null);   // clave que se está guardando
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -51,11 +80,15 @@ export default function MovimientosDeposito() {
           hasta: filtros.hasta || undefined,
           deposito: filtros.deposito || undefined,
           q: filtros.q || undefined,
+          carga: filtros.carga || undefined,
           limit: 200,
         },
       });
       setRows(data?.rows ?? []);
-      setResumen({ total: data?.total ?? 0, porTipo: data?.porTipo ?? null });
+      setResumen({
+        total: data?.total ?? 0, porTipo: data?.porTipo ?? null,
+        controlaCarga: !!data?.controlaCarga, faltanCargar: data?.faltanCargar ?? 0,
+      });
       setErr("");
     } catch (e) {
       setErr(e?.response?.data?.error || e.message);
@@ -82,6 +115,16 @@ export default function MovimientosDeposito() {
     }
   };
 
+  const marcar = async (fila, cargado) => {
+    setMarcando(fila.clave);
+    try {
+      await api.put(`/deposito/movimientos/${fila.clave}/cargado`, { cargado });
+      await cargar();
+    } catch (e) {
+      setErr(e?.response?.data?.error || e.message);
+    } finally { setMarcando(null); }
+  };
+
   const cambiar = (campo) => (e) =>
     setFiltros((f) => ({ ...f, [campo]: e.target.value }));
 
@@ -89,7 +132,8 @@ export default function MovimientosDeposito() {
   // está conectado y el número de comprobante viene vacío en todas.
   const hayNumero = rows.some((r) => r.numeroMovimiento);
   const hayResponsable = rows.some((r) => r.responsable);
-  const columnas = 5 + (hayNumero ? 1 : 0) + (hayResponsable ? 1 : 0);
+  const hayCarga = resumen.controlaCarga;
+  const columnas = 5 + (hayNumero ? 1 : 0) + (hayResponsable ? 1 : 0) + (hayCarga ? 1 : 0);
 
   const salidas = resumen.porTipo?.salida;
   const entradas = resumen.porTipo?.entrada;
@@ -135,6 +179,22 @@ export default function MovimientosDeposito() {
             </button>
           ))}
         </div>
+        {hayCarga && (
+          <div className="mov-tipos" role="group" aria-label="Carga en Flexxus">
+            {[["", "Cargados y sin cargar"], ["pendientes", `Falta cargar en Flexxus (${formatNumber(resumen.faltanCargar)})`]].map(([valor, texto]) => (
+              <button key={valor || "todos"} type="button"
+                      className={`mov-tipo-btn${filtros.carga === valor ? " is-activo" : ""}`}
+                      aria-pressed={filtros.carga === valor}
+                      onClick={() => setFiltros((f) => ({
+                        ...f, carga: valor,
+                        // Los que faltan se ven todos, sin importar de cuándo son.
+                        ...(valor ? { desde: "", hasta: "" } : { desde: HACE_UN_MES(), hasta: HOY() }),
+                      }))}>
+                {texto}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="mov-campos">
           <label className="deposito-field">
             <span>Desde</span>
@@ -165,6 +225,13 @@ export default function MovimientosDeposito() {
 
       {err && <div className="state error deposito-state" role="alert">{err}</div>}
 
+      {hayCarga && (
+        <p className="mov-aviso">
+          Marcá un movimiento <strong>después</strong> de cargarlo en Flexxus. Mientras no esté marcado, la
+          app le resta esas unidades al stock que dice Flexxus.
+        </p>
+      )}
+
       {resumen.total > rows.length && (
         <p className="mov-aviso">
           Mostrando los {formatNumber(rows.length)} más recientes de {formatNumber(resumen.total)}.
@@ -183,6 +250,7 @@ export default function MovimientosDeposito() {
               <th scope="col" className="deposito-th--numeric">Unidades</th>
               {hayResponsable && <th scope="col">Responsable</th>}
               {hayNumero && <th scope="col">N° Flexxus</th>}
+              {hayCarga && <th scope="col">En Flexxus</th>}
             </tr>
           </thead>
           <tbody>
@@ -230,6 +298,9 @@ export default function MovimientosDeposito() {
                         ? <span className="deposito-code">{r.numeroMovimiento}</span>
                         : <span className="mov-insumos">Sin cargar</span>}
                     </td>
+                  )}
+                  {hayCarga && (
+                    <td><Carga fila={r} ocupado={marcando === r.clave} onMarcar={marcar} /></td>
                   )}
                 </tr>,
 

@@ -73,7 +73,7 @@ function sqlBase() {
  */
 export function listar(db, {
   empresaId = 1, tipo = null, desde = null, hasta = null,
-  deposito = null, busqueda = "", limite = 100, offset = 0,
+  deposito = null, busqueda = "", limite = 100, offset = 0, claves = null,
 } = {}) {
   const where = [];
   const params = {
@@ -85,9 +85,11 @@ export function listar(db, {
     like: `%${String(busqueda || "").trim().toLowerCase()}%`,
     limite: Math.min(500, Math.max(1, Number(limite) || 100)),
     offset: Math.max(0, Number(offset) || 0),
+    claves: claves ? JSON.stringify(claves) : null,
   };
 
   if (params.tipo) where.push(`m.tipo = @tipo`);
+  if (params.claves) where.push(`m.clave IN (SELECT value FROM json_each(@claves))`);
   // La fecha se guarda como texto; comparar por prefijo alcanza y usa el índice.
   if (params.desde) where.push(`substr(m.fecha, 1, 10) >= @desde`);
   if (params.hasta) where.push(`substr(m.fecha, 1, 10) <= @hasta`);

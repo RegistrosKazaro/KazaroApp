@@ -58,6 +58,8 @@ import {
 } from "../integrations/flexxusOutbox.js";
 import { crearClienteFlexxus, configDesdeEnv } from "../integrations/flexxusClient.js";
 import { probarConexion } from "../integrations/flexxusDespachador.js";
+import { normalizeCode } from "../integrations/flexxusCore.js";
+import { ajustesPorProducto, corteUtc } from "../integrations/flexxusCargados.js";
 import * as codigosBarra from "../integrations/flexxusCodigosBarra.js";
 import { leerExcelFlexxus } from "../integrations/flexxusExcel.js";
 import { readAppProducts, applyStockSync, buildSyncReport, traerStockDeFlexxus, stockEntero } from "../integrations/flexxus.js";
@@ -3044,6 +3046,16 @@ export function cruceDeStock(req, filas) {
     const flexRows = filas
       .filter((f) => String(f.subdeposito).toUpperCase() !== "UNIFORMES")
       .map((f) => ({ ...f, stock: stockEntero(f.stock) }));
+
+    // Flexxus no sabe lo que la app descontó y todavía no se cargó allá.
+    const corte = corteUtc();
+    if (corte) {
+      const ajustes = ajustesPorProducto(db, corte);
+      const idPorCodigo = new Map(appRows.map((p) => [normalizeCode(p.code), Number(p.productId)]));
+      for (const f of flexRows) {
+        f.stock = Math.max(0, f.stock - (ajustes.get(idPorCodigo.get(normalizeCode(f.code))) ?? 0));
+      }
+    }
 
     const report = buildSyncReport(appRows, flexRows);
 

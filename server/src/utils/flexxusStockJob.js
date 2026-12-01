@@ -6,10 +6,14 @@
 //   real     pisa el stock de la app con el de Flexxus.
 // FLEXXUS_SYNC_MINUTOS: cada cuánto (15 si no se dice nada, mínimo 5).
 //
+// FLEXXUS_SYNC_CORTE: desde cuándo se controla qué movimientos están cargados en
+//   Flexxus (ver flexxusCargados.js). Sin esa fecha el modo real no arranca.
+//
 // Una vez por día, y al arrancar, lee todo; el resto del tiempo, sólo lo modificado.
 import { db } from "../db.js";
 import { configDesdeEnv, crearClienteFlexxus } from "../integrations/flexxusClient.js";
 import { leerStock, normalizeCode, readAppProducts } from "../integrations/flexxus.js";
+import { ajustesPorProducto, corteUtc, ensureTablasCargados } from "../integrations/flexxusCargados.js";
 import { cruceDeStock } from "../routes/admin.js";
 
 const MIN = 60 * 1000;
@@ -49,14 +53,40 @@ export function motivoParaFrenar(filas, cruce, ahora) {
  */
 export function crearSincronizacion({
   cliente, aplicar = false, reloj = Date.now, leer = leerStock, cruzar = cruceDeStock,
-  productos = readAppProducts,
+  productos = readAppProducts, corte = corteUtc,
 }) {
+  ensureTablasCargados(db);
   let desde = null;          // hasta dónde está leído; null = hay que leer todo
   let diaCompleto = null;    // día (hora Arg.) de la última lectura completa
   let doblesFlexxus = new Set();
 
   const cruce = (filas, conAplicar) =>
     cruzar({ query: { aplicar: conAplicar ? "1" : "", ceros: "1" } }, filas);
+
+  const idDe = () => new Map(productos().map((p) => [normalizeCode(p.code), Number(p.productId)]));
+
+  function porRecalcular(filas, ajustes, esCompleta, dobles) {
+    if (esCompleta) return [];
+    const yaLeidas = new Set(filas.map((f) => normalizeCode(f.code)));
+    const guardado = new Map(db.prepare("SELECT producto_id, stock, ajuste FROM flexxus_stock").all().map((g) => [g.producto_id, g]));
+    return productos().flatMap((p) => {
+      const g = guardado.get(Number(p.productId)), k = normalizeCode(p.code);
+      if (!g || yaLeidas.has(k) || dobles.has(k) || g.ajuste === (ajustes.get(Number(p.productId)) ?? 0)) return [];
+      return [{ code: p.code, stock: g.stock }];
+    });
+  }
+
+  function recordar(filas, ajustes, aplicado) {
+    const ids = idDe();
+    const up = db.prepare(`INSERT INTO flexxus_stock (producto_id, stock, ajuste) VALUES (?,?,?)
+      ON CONFLICT(producto_id) DO UPDATE SET stock = excluded.stock, ajuste = excluded.ajuste`);
+    db.transaction(() => {
+      for (const f of filas) {
+        const id = ids.get(normalizeCode(f.code));
+        if (id) up.run(id, f.stock, aplicado ? ajustes.get(id) ?? 0 : 0);
+      }
+    })();
+  }
 
   return async function paso() {
     const inicio = reloj();
@@ -77,7 +107,12 @@ export function crearSincronizacion({
       const freno = motivoParaFrenar(leidas, previo, inicio);
       if (freno) throw new Error(`no se sincroniza: ${freno}`);
     }
-    if (filas.length) r = cruce(filas, aplicar);
+    // Un movimiento tildado (o un pedido retirado) cambia la cuenta aunque el
+    // artículo no se haya modificado en Flexxus: se recalcula con lo último leído.
+    const ajustes = corte() ? ajustesPorProducto(db, corte()) : new Map();
+    const todas = [...filas, ...porRecalcular(filas, ajustes, completa, doblesAhora)];
+    if (todas.length) r = cruce(todas, aplicar);
+    if (aplicar || completa) recordar(todas, ajustes, aplicar);
 
     // Sólo se avanza si todo salió bien: si algo falló, la próxima vuelve a pedirlo.
     desde = inicio;
@@ -103,6 +138,10 @@ export function startFlexxusStockJob(env = process.env) {
   }
   const cfg = configDesdeEnv(env);
   if (!cfg) return console.warn("[flexxus stock] faltan las credenciales de Flexxus; no se sincroniza");
+
+  if (modo === "real" && !corteUtc(env)) {
+    return console.warn('[flexxus stock] el modo real necesita FLEXXUS_SYNC_CORTE (formato "2026-12-10 08:00"); no se sincroniza');
+  }
 
   const minutos = Math.max(5, Number(env.FLEXXUS_SYNC_MINUTOS) || 15);
   const paso = crearSincronizacion({
