@@ -1089,7 +1089,7 @@ function DepositoOrdersPanel({ pedidosPorDia }) {
               return (
                 <React.Fragment key={o.key ?? o.id}>
                   <tr className={`deposito-row${isExpanded ? " deposito-row--expanded" : ""}${o.esPendiente ? " deposito-row--pendiente" : ""}`}>
-                    <td style={{ fontVariantNumeric: "tabular-nums" }}>
+                    <td className="dep-numero">
                       #{o.displayId || String(o.id ?? "").padStart(7, "0")}
                       {/* Es lo que quedó pendiente del mismo pedido: mismo número
                           y mismo remito, pero se despacha aparte. */}

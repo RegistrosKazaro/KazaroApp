@@ -3456,7 +3456,7 @@ const onDeleteOrder = useCallback(async (o) => {
                   {abiertos.has(o.id) ? "−" : "+"}
                 </button>
               </div>
-              <div style={{ width: 88, fontVariantNumeric: "tabular-nums" }}>{o.numero}</div>
+              <div className="dep-numero" style={{ width: 88 }}>{o.numero}</div>
               <div style={{ width: 140, fontVariantNumeric: "tabular-nums" }}>{o.fechaAr}</div>
               {/* El nombre del servicio se muestra completo: los nombres son largos
                   y antes se cortaban con "…" al forzarlos a una sola línea. */}

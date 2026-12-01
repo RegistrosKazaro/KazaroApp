@@ -26,6 +26,7 @@ import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import "./styles/app.css";
 import "./styles/tema-360.css";
+import "./styles/identidad.css";
 import NotificationBell from "./components/NotificationBell";
 import logoKazaro from "./assets/LogoHorizWhite.png";
 import logoPazar from "./assets/LogoPazar.png";

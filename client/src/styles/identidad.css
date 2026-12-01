@@ -1,0 +1,330 @@
+/* =====================================================================
+   identidad.css — el aspecto propio de Kazaró Insumos, encima de tema-360.
+
+   Tres cosas: las olas del login siguen adentro, las tarjetas y los estados
+   terminan en punta como la gota del logo, y el número de pedido se lee grande.
+   Para volver al aspecto de 360 alcanza con borrar el import de App.jsx.
+
+   :not(#x) le suma fuerza sin cambiar nada: le gana a tema-360 sin !important.
+   ===================================================================== */
+
+.app.app:not(.app--pazar) {
+  --navy: #063a5e;
+  --profundo: #084a7d;
+  --barra-fin: #0f6aa8;
+  --azul: #0b62a0;
+  --azul-oscuro: #084a7d;
+  --acento: #1a93b4;
+  --aqua: #8ce8ea;
+  --hielo: #dff3f5;
+  --fondo: #eef7f8;
+  --linea: #bcd8e0;
+  --linea-suave: #d7e9ed;
+  --tinta: #0f2f45;
+  --tinta-2: #45616f;
+  --tinta-3: #56707d;
+  --foco: 0 0 0 3px rgb(26 147 180 / 35%);
+  --olas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 300' preserveAspectRatio='none'%3E%3Cpath d='M300 0C180 90 420 170 260 300H900V0Z' fill='%230f6aa8'/%3E%3Cpath d='M480 0C370 90 590 180 450 300H900V0Z' fill='%231580ac'/%3E%3Cpath d='M650 0C560 100 740 190 630 300H900V0Z' fill='%231a93b4'/%3E%3Cpath d='M800 0C730 100 860 200 780 300H900V0Z' fill='%233ecfd8'/%3E%3C/svg%3E");
+}
+
+.app.app.app--pazar {
+  --olas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 300' preserveAspectRatio='none'%3E%3Cpath d='M300 0C180 90 420 170 260 300H900V0Z' fill='%23236b44'/%3E%3Cpath d='M480 0C370 90 590 180 450 300H900V0Z' fill='%232d8653'/%3E%3Cpath d='M650 0C560 100 740 190 630 300H900V0Z' fill='%234d9c45'/%3E%3Cpath d='M800 0C730 100 860 200 780 300H900V0Z' fill='%237cb342'/%3E%3C/svg%3E");
+}
+
+.app.app {
+  --letra: Figtree, "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  --letra-titulo: Urbanist, Figtree, "Segoe UI", Arial, sans-serif;
+  --gota: 20px 20px 20px 4px;
+  --gota-chica: 12px 12px 12px 3px;
+  --onda: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 14' preserveAspectRatio='none'%3E%3Cpath d='M0 0H1200V5C1000 18 820 -2 600 8S200 14 0 4Z'/%3E%3C/svg%3E");
+}
+
+/* ===== Barra: las olas del login, y el borde de abajo ondulado ===== */
+.app.app:not(#x) > .appbar {
+  border: 0;
+  border-image: none;
+  background: var(--navy) !important;
+  box-shadow: none;
+}
+
+.app.app > .appbar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(62%, 900px);
+  background: var(--olas) right / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+.app.app > .appbar::after {
+  content: "";
+  position: absolute;
+  inset: calc(100% - 1px) 0 auto;
+  height: 14px;
+  background: linear-gradient(90deg, var(--navy) 40%, var(--barra-fin) 60%, var(--acento));
+  -webkit-mask: var(--onda) center / 100% 100% no-repeat;
+  mask: var(--onda) center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+.app.app > .appbar > * {
+  position: relative;
+  z-index: 1;
+}
+
+.app.app .appmain {
+  padding-top: 14px;
+}
+
+.app.app:not(#x) .brand-textos strong {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.app.app:not(#x) .brand-textos small {
+  color: #d5e8f0;
+}
+
+/* Sobre las olas claras hace falta un fondo propio para leerse */
+.app.app:not(#x) .appbar .pill,
+.app.app:not(#x) .appbar .pill.danger {
+  border-color: transparent !important;
+  border-radius: var(--gota-chica);
+  background: color-mix(in srgb, var(--navy) 88%, transparent) !important;
+  color: #fff;
+}
+
+.app.app:not(#x) .appbar .pill:hover {
+  background: var(--navy) !important;
+}
+
+.app.app:not(#x) .appbar .pill.active {
+  background: #fff !important;
+  color: var(--profundo);
+}
+
+/* ===== Letra ===== */
+.app.app:not(#x) .appmain :is(h1, h2) {
+  font-size: 1.6rem;
+  line-height: 1.2;
+}
+
+.app.app .appmain :is(table, .mono) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== La gota: tarjetas, estados y botones ===== */
+.app.app:not(#x) .appmain :is(.tarjeta, .srv-card, .product-card, .service-card, .inf-card, .inf-kpi, .cp-item, .deposito-card, .deposito-summary-card, .dep-order-kpi, .acceso, .filtro-rapido, .tz-kpi, .cd-kpi, .pap-kpi, .reports-section, .reports-summary-card, .vacio) {
+  border-radius: var(--gota) !important;
+  box-shadow: none;
+}
+
+.app.app:not(#x) :is(.estado, .pastilla, .budget-chip, .appbar .count) {
+  border-radius: var(--gota-chica);
+}
+
+.app.app:not(#x) .appmain :is(.btn, .pill, .inf-btn, .inf-chip, .sb-btn, .dep-tipo-btn, .mov-tipo-btn) {
+  border-radius: var(--gota-chica);
+}
+
+.app.app:not(#x) .appmain :is(.pill.is-active, .pill.active, .inf-kpi.is-main, .dep-tipo-btn.is-active, .mov-tipo-btn.is-active, .pastilla[aria-pressed="true"]),
+.app.app:not(#x) .appmain .deposito-page .pill:not(.pill--ghost):not(.danger),
+.app.app:not(#x) .appmain .informes :is(.inf-chip, .inf-toggle button).is-on,
+.app.app:not(#x) .appmain .reports-page button.pill:not(.pill--ghost),
+.app.app:not(#x) .appmain .reports-page .reports-summary-card--main {
+  background: var(--profundo) !important;
+}
+
+/* El servicio elegido se marca con la gota llena */
+.app.app:not(#x) .appmain .service-card.selected {
+  border-color: var(--profundo) !important;
+  background: var(--profundo) !important;
+  box-shadow: none;
+}
+
+.app.app:not(#x) .appmain .service-card.selected :is(.service-card__name, small) {
+  color: #fff;
+}
+
+/* El supervisor sólo ve servicios asignados: el cartel en todos no dice nada */
+.app.app:not(#x) .appmain button.service-card:not(:disabled) .pill--assigned {
+  display: none;
+}
+
+/* El nombre usa todo el ancho: al lado del cartel se cortaba letra por letra */
+.app.app:not(#x) .appmain .service-card__row {
+  flex-wrap: wrap;
+}
+
+.app.app:not(#x) .appmain .service-card__row .service-card__name {
+  flex: 1 1 100%;
+  font-size: 15px;
+  font-weight: 700;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.app.app:not(#x) .appmain :is(.pager-btn, .sb-page-btn) {
+  border: 1px solid var(--linea);
+  border-radius: var(--gota-chica);
+  background: var(--superficie) !important;
+  color: var(--profundo) !important;
+}
+
+/* ===== Panel ===== */
+.app.app:not(#x) .admin-panel .admin-side .admin-side-link {
+  border-radius: var(--gota-chica);
+}
+
+.app.app:not(#x) .admin-panel .admin-side .admin-side-link.is-active {
+  background: var(--profundo) !important;
+  box-shadow: none;
+}
+
+.app.app:not(#x) .portada {
+  border-radius: 32px 32px 32px 6px;
+  background: var(--navy);
+  box-shadow: none;
+}
+
+.app.app:not(#x) .portada::before {
+  inset: 0 0 0 auto;
+  width: 60%;
+  height: auto;
+  border-radius: 0;
+  background: var(--olas) right / 100% 100% no-repeat;
+}
+
+.app.app:not(#x) .portada::after,
+.app.app:not(#x) :is(.portada-insignia, .acceso-ir) {
+  display: none;
+}
+
+.app.app:not(#x) .appmain .portada h3 {
+  margin-top: 0;
+  font-size: 2.5rem;
+}
+
+.app.app:not(#x) .portada p:last-child {
+  max-width: 42ch;
+  color: #e4f1f6;
+}
+
+.app.app:not(#x) .inicio-grupo {
+  color: var(--navy);
+  font-family: var(--letra-titulo);
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.app.app:not(#x) .acceso-ico {
+  border-radius: 50% 50% 50% 6px;
+}
+
+/* ===== El número de pedido, como en el remito ===== */
+.app.app:not(#x) :is(.mp-numero, .dep-numero) {
+  color: var(--navy);
+  font-family: var(--letra-titulo);
+  font-size: 1.55rem;
+  font-weight: 800;
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 1.1;
+}
+
+/* El talón del remito: el número aparte, con la línea para cortar */
+.app.app:not(#x) .mp-cabecera {
+  position: relative;
+  min-height: 74px;
+  box-sizing: border-box;
+  padding-left: 176px;
+  border-radius: var(--gota);
+}
+
+.app.app:not(#x) .mp-numero {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: grid;
+  place-items: center;
+  width: 158px;
+  border-right: 2px dashed var(--linea);
+  border-radius: 20px 0 0 4px;
+  background: var(--hielo);
+}
+
+.app.app:not(#x) .mp-servicio {
+  color: var(--tinta);
+  font-weight: 600;
+}
+
+.app.app:not(#x) .appmain :is(td, div).dep-numero {
+  font-size: 1.15rem;
+}
+
+@media (max-width: 600px) {
+  .app.app:not(#x) .mp-cabecera {
+    padding: 62px 16px 14px;
+  }
+
+  .app.app:not(#x) .mp-numero {
+    inset: 0 0 auto;
+    width: auto;
+    height: 48px;
+    border-right: 0;
+    border-bottom: 2px dashed var(--linea);
+    border-radius: 20px 20px 0 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .app.app > .appbar::before {
+    width: 55%;
+  }
+
+  .app.app:not(#x) .appbar-right {
+    position: absolute;
+    z-index: 60;
+  }
+
+  .app.app:not(#x) .appbar-right.is-open {
+    background: var(--navy);
+  }
+
+  .app.app:not(#x) .nav-toggle {
+    border-color: transparent;
+    border-radius: var(--gota-chica);
+    background: var(--navy);
+  }
+
+  .app.app:not(#x) .portada::before {
+    width: 14%;
+  }
+
+  .app.app:not(#x) .appmain .portada h3 {
+    font-size: 1.8rem;
+  }
+}
+
+@media print {
+  .app.app .appmain {
+    padding-top: 0;
+  }
+}
+
+/* ===== Grises que no se leían ===== */
+.app.app:not(#x) .appmain :is(.sb-id, .inf-sub),
+.app.app:not(#x) .appmain .informes svg text {
+  color: var(--tinta-2);
+  fill: var(--tinta-2);
+}
+
+.app.app:not(#x) .appmain .inf-eje-x span {
+  color: var(--tinta-2);
+}
+
+/* En celular la tabla de presupuestos se desliza sola, no la pantalla entera */
+.app.app:not(#x) .appmain .sb-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
