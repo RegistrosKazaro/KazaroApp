@@ -111,13 +111,14 @@ t("sin novedades no hace nada", async () => {
   assert.deepEqual(await paso(), { completa: false, leidas: 0, omitidos: 0, cambiarian: 0, aplicados: 0, aCero: 0, noAvisados: [] });
 });
 
-t("al cambiar el día vuelve a leer todo", async () => {
+t("vuelve a leer todo cada una hora", async () => {
   let ahora = AHORA;
   const s = servidor(BASE());
   const paso = crear(s, { reloj: () => ahora });
   await paso();
-  ahora += 24 * 3600000;
-  assert.equal((await paso()).completa, true);
+  const tipos = [];
+  for (let i = 0; i < 9; i++) { ahora += 15 * 60000; tipos.push((await paso()).completa ? "T" : "p"); }
+  assert.equal(tipos.join(""), "pppTpppTp");
 });
 
 t("un código repetido no se toca, tampoco si después viene uno solo", async () => {

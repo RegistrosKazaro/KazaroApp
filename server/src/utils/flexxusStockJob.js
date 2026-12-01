@@ -10,7 +10,9 @@
 // FLEXXUS_SYNC_CORTE: desde cuándo se controla qué movimientos están cargados en
 //   Flexxus (ver flexxusCargados.js). Sin esa fecha el modo real no arranca.
 //
-// Una vez por día, y al arrancar, lee todo; el resto del tiempo, sólo lo modificado.
+// Cada una hora, y al arrancar, lee todo; el resto del tiempo, sólo lo modificado.
+// Es cada hora porque no se pudo probar que las transferencias entre depósitos
+// cambien la fecha de modificación (01/12/2026): así, a lo sumo se atrasan eso.
 import { db } from "../db.js";
 import { configDesdeEnv, crearClienteFlexxus } from "../integrations/flexxusClient.js";
 import { leerStock, normalizeCode, readAppProducts } from "../integrations/flexxus.js";
@@ -22,6 +24,7 @@ const MIN = 60 * 1000;
 // Se vuelve a pedir un rato ya leído: cubre relojes corridos y lo que se grabó
 // en Flexxus mientras se leía. Releer un artículo no hace daño.
 const SOLAPE = 30 * MIN;
+const CADA_CUANTO_COMPLETA = 60 * MIN;
 const MAX_DIAS_SIN_MOVIMIENTOS = 7;
 const MAX_A_CERO = 0.3;
 
@@ -59,7 +62,7 @@ export function crearSincronizacion({
 }) {
   ensureTablasCargados(db);
   let desde = null;          // hasta dónde está leído; null = hay que leer todo
-  let diaCompleto = null;    // día (hora Arg.) de la última lectura completa
+  let ultimaCompleta = null; // cuándo se leyó todo por última vez
   let doblesFlexxus = new Set();
 
   const cruce = (filas, conAplicar) =>
@@ -105,7 +108,7 @@ export function crearSincronizacion({
 
   return async function paso() {
     const inicio = reloj();
-    const completa = desde === null || diaCompleto !== horaArg(inicio).slice(0, 10);
+    const completa = desde === null || inicio - ultimaCompleta >= CADA_CUANTO_COMPLETA;
     const leidas = await leer(cliente, completa ? {} : { desde: horaArg(desde - SOLAPE) });
 
     if (completa) doblesFlexxus = repetidos(leidas.map((f) => f.code));
@@ -131,7 +134,7 @@ export function crearSincronizacion({
 
     // Sólo se avanza si todo salió bien: si algo falló, la próxima vuelve a pedirlo.
     desde = inicio;
-    if (completa) diaCompleto = horaArg(inicio).slice(0, 10);
+    if (completa) ultimaCompleta = inicio;
     return {
       completa, leidas: leidas.length, omitidos: leidas.length - filas.length,
       cambiarian: r.cambios.length, aplicados: r.aplicados, aCero: r.enCero.length,
