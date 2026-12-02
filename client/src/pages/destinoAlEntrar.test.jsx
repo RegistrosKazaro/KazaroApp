@@ -62,14 +62,29 @@ describe("A dónde va cada uno al entrar", () => {
     expect(await screen.findByTestId("donde")).toHaveTextContent(destino);
   });
 
-  it.each([
-    [["Administrativo", "Supervisor", "Deposito"], "/app/deposito"],
-    [["Admin", "Administrativo", "Supervisor"], "/app/admin/admin"],
-    [["Admin", "Deposito"], "/app/admin/admin"],
-  ])("con %j entra directo a su panel: %s", async (roles, destino) => {
-    usuario = { roles };
+  it("con Depósito y otro rol, puede elegir Depósito", async () => {
+    usuario = { roles: ["Administrativo", "Deposito"] };
+    const user = userEvent.setup();
     montar("/roles");
-    expect(await screen.findByTestId("donde")).toHaveTextContent(destino);
+    await user.click(await screen.findByRole("button", { name: /Depósito/ }));
+    expect(await screen.findByTestId("donde")).toHaveTextContent("/app/deposito");
+  });
+
+  it("con Admin y otro rol, puede elegir el panel", async () => {
+    usuario = { roles: ["Admin", "Administrativo"] };
+    const user = userEvent.setup();
+    montar("/roles");
+    await user.click(await screen.findByRole("button", { name: /Administración/ }));
+    expect(await screen.findByTestId("donde")).toHaveTextContent("/app/admin/admin");
+  });
+
+  it("con varios roles, ofrece uno por cada rol y respeta lo que elige", async () => {
+    usuario = { roles: ["Admin", "Administrativo", "Supervisor", "Deposito"] };
+    const user = userEvent.setup();
+    montar("/roles");
+    for (const n of [/Administración/, /Administrativo/, /Supervisor/, /Depósito/]) expect(await screen.findByRole("button", { name: n })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Administrativo/ }));
+    expect(await screen.findByTestId("donde")).toHaveTextContent("/app/administrativo/products");
   });
 
   it("con más de un rol se queda a elegir", async () => {

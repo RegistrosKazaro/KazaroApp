@@ -36,11 +36,6 @@ export default function RoleSelect() {
 
     const roles = (user.roles || []).map((r) => String(r).toLowerCase());
 
-    // Admin y Depósito entran a su panel aunque también pidan: pedir lo hacen
-    // desde la barra (Carrito y Mis pedidos). Decidido el 02/12/2026.
-    if (roles.includes("admin")) return void nav("/app/admin/admin", { replace: true });
-    if (roles.includes("deposito")) return void nav("/app/deposito", { replace: true });
-
     // Si solo tiene 1 rol, lo mandamos directo sin mostrar la pantalla
     if (roles.length === 1) {
       const r = roles[0];
@@ -50,6 +45,11 @@ export default function RoleSelect() {
         if (tieneMaralim === null || tieneMaralim) return;
         guardarSeccion(null);
         nav("/app/supervisor/services", { replace: true });
+      } else if (r.includes("deposito")) {
+        // Depósito
+        nav("/app/deposito", { replace: true });
+      } else if (r === "admin") {
+        nav("/app/admin/admin", { replace: true });
       } else if (r.includes("picking")) {
         // El operario que prepara: entra derecho al picking, no ve el panel.
         nav("/app/picking/preparacion", { replace: true });
@@ -66,6 +66,8 @@ export default function RoleSelect() {
   const rolesLower = (user.roles || []).map((r) => String(r).toLowerCase());
   const hasAdministrativo = rolesLower.some((r) => r.includes("administrativo"));
   const hasSupervisor = rolesLower.some((r) => r.includes("super"));
+  const hasDeposito = rolesLower.some((r) => r.includes("deposito"));
+  const hasAdmin = rolesLower.includes("admin");
   const slug = String(empresa?.slug || user.empresaSlug || "kazaro").toLowerCase();
 
   return (
@@ -75,6 +77,17 @@ export default function RoleSelect() {
       <h2>Elegí cómo querés entrar</h2>
 
       <div className="services-grid">
+        {hasAdmin && (
+          <button
+            type="button"
+            className="service-card"
+            onClick={() => nav("/app/admin/admin")}
+          >
+            <div>Administración</div>
+            <small>Ir al panel</small>
+          </button>
+        )}
+
         {hasAdministrativo && (
           <button
             type="button"
@@ -105,6 +118,18 @@ export default function RoleSelect() {
           >
             <div>Pedidos Maralim</div>
             <small>Seleccionar servicio</small>
+          </button>
+        )}
+
+        {/* Quien además pide insumos también tiene que poder entrar al depósito. */}
+        {hasDeposito && (
+          <button
+            type="button"
+            className="service-card"
+            onClick={() => nav("/app/deposito")}
+          >
+            <div>Depósito</div>
+            <small>Ver panel de depósito</small>
           </button>
         )}
 
