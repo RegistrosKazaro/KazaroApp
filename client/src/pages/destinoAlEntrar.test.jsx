@@ -55,6 +55,7 @@ describe("A dónde va cada uno al entrar", () => {
     [["Deposito"], "/app/deposito"],
     [["Supervisor"], "/app/supervisor/services"],
     [["Administrativo"], "/app/administrativo/products"],
+    [["Admin"], "/app/admin/admin"],
   ])("con un solo rol %j va directo a %s", async (roles, destino) => {
     usuario = { roles };
     montar("/roles");
@@ -67,6 +68,14 @@ describe("A dónde va cada uno al entrar", () => {
     montar("/roles");
     await user.click(await screen.findByRole("button", { name: /Depósito/ }));
     expect(await screen.findByTestId("donde")).toHaveTextContent("/app/deposito");
+  });
+
+  it("con Admin y otro rol, puede elegir el panel", async () => {
+    usuario = { roles: ["Admin", "Administrativo"] };
+    const user = userEvent.setup();
+    montar("/roles");
+    await user.click(await screen.findByRole("button", { name: /Administración/ }));
+    expect(await screen.findByTestId("donde")).toHaveTextContent("/app/admin/admin");
   });
 
   it("con más de un rol se queda a elegir", async () => {

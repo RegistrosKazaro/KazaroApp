@@ -103,6 +103,11 @@ function Layout() {
   const hasDeposito    = roles.includes("deposito");
   // El operario de picking sólo prepara: no pide insumos, así que no tiene carrito.
   const isPickingSolo  = roles.includes("picking") && roles.length === 1;
+  const pideInsumos    = !isPickingSolo && (!isAdmin || roles.includes("supervisor") || roles.includes("administrativo"));
+  // Desde el panel (/app/admin) el carrito y Mis pedidos van con el rol con que se pide:
+  // el carrito reconoce al supervisor por la dirección.
+  const basePedidos    = role !== "admin" ? base
+    : roles.includes("supervisor") ? "/app/supervisor" : "/app/administrativo";
 
   const userLabel =
     auth?.user?.username ||
@@ -172,35 +177,29 @@ function Layout() {
           id="appbar-menu"
           className={`appbar-right${menuOpen ? " is-open" : ""}`}
         >
-          {isAdmin ? (
-            /* El admin navega desde el lateral del panel: acá quedan sólo Admin y Salir.
-               Carrito y notificaciones siguen en la barra del resto de los roles. */
-            <>
-              <NavLink to={`${base}/admin`} className={navClass}>Admin</NavLink>
-              <button type="button" className="pill danger" onClick={handleLogout}>Salir</button>
-            </>
-          ) : (
-            <>
-              <span className="user">{userLabel}</span>
+          {/* Cada uno ve la entrada de cada rol que tiene. Un admin que sólo es admin
+              navega desde el lateral del panel: no pide insumos, no tiene carrito. */}
+          <>
+              {isAdmin && <NavLink to="/app/admin/admin" className={navClass}>Admin</NavLink>}
+              {!isAdmin && <span className="user">{userLabel}</span>}
               {hasDeposito && (
                 <NavLink to="/app/deposito/deposito" className={navClass}>Depósito</NavLink>
               )}
 
               {roles.includes("supervisor") && (
-                <NavLink to={`${base}/mis-pedidos`} className={navClass}>
+                <NavLink to={`${basePedidos}/mis-pedidos`} className={navClass}>
                   Mis pedidos
                 </NavLink>
               )}
 
-              {!isPickingSolo && (
-                <NavLink to={`${base}/cart`} className={navClass}>
+              {pideInsumos && (
+                <NavLink to={`${basePedidos}/cart`} className={navClass}>
                   Carrito {count > 0 && <span className="count">{count}</span>}
                 </NavLink>
               )}
-              <NotificationBell />
+              {(pideInsumos || !isAdmin) && <NotificationBell />}
               <button type="button" className="pill danger" onClick={handleLogout}>Salir</button>
-            </>
-          )}
+          </>
         </div>
       </nav>
 

@@ -48,6 +48,8 @@ export default function RoleSelect() {
       } else if (r.includes("deposito")) {
         // Depósito
         nav("/app/deposito", { replace: true });
+      } else if (r === "admin") {
+        nav("/app/admin/admin", { replace: true });
       } else if (r.includes("picking")) {
         // El operario que prepara: entra derecho al picking, no ve el panel.
         nav("/app/picking/preparacion", { replace: true });
@@ -65,6 +67,7 @@ export default function RoleSelect() {
   const hasAdministrativo = rolesLower.some((r) => r.includes("administrativo"));
   const hasSupervisor = rolesLower.some((r) => r.includes("super"));
   const hasDeposito = rolesLower.some((r) => r.includes("deposito"));
+  const hasAdmin = rolesLower.includes("admin");
   const slug = String(empresa?.slug || user.empresaSlug || "kazaro").toLowerCase();
 
   return (
@@ -74,6 +77,17 @@ export default function RoleSelect() {
       <h2>Elegí cómo querés entrar</h2>
 
       <div className="services-grid">
+        {hasAdmin && (
+          <button
+            type="button"
+            className="service-card"
+            onClick={() => nav("/app/admin/admin")}
+          >
+            <div>Administración</div>
+            <small>Ir al panel</small>
+          </button>
+        )}
+
         {hasAdministrativo && (
           <button
             type="button"
