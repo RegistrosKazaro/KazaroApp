@@ -16,7 +16,7 @@
 //
 // Empresa: Flexxus es SOLO Kazaro (empresa_id = 1). Ver [[multiempresa-isolation]].
 
-import { db } from "../db.js";
+import { db, registrarCambioProducto } from "../db.js";
 import { normalizeCode, buildSyncReport } from "./flexxusCore.js";
 import { crearClienteFlexxus, configDesdeEnv } from "./flexxusClient.js";
 import { DEPOSITO_CENTRAL } from "./flexxusDepositos.js";
@@ -113,14 +113,18 @@ function ensureFlexxusLogTable() {
  * productos matcheados (solo Kazaro). Con dryRun=true (default) NO escribe:
  * solo devuelve el reporte. Loguea cada corrida en flexxus_sync_log.
  */
-export function applyStockSync(report, { dryRun = true } = {}) {
+export function applyStockSync(report, { dryRun = true, usuario = null } = {}) {
   ensureFlexxusLogTable();
   const cambios = report.matched.filter((m) => m.diff !== 0);
 
   if (!dryRun) {
     const upd = db.prepare(`UPDATE Productos SET Stock = ? WHERE ProductID = ? AND empresa_id = ?`);
     const tx = db.transaction(() => {
-      for (const m of cambios) upd.run(m.stockFlexxus, m.productId, KAZARO_EMPRESA_ID);
+      for (const m of cambios) {
+        upd.run(m.stockFlexxus, m.productId, KAZARO_EMPRESA_ID);
+        registrarCambioProducto({ productId: m.productId, nombre: m.nombreApp, codigo: m.code, campo: "stock",
+          anterior: m.stockApp, nuevo: m.stockFlexxus, tipo: "flexxus", usuario: usuario || "sincronización Flexxus" });
+      }
     });
     tx();
   }

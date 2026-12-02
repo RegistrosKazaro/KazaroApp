@@ -63,7 +63,8 @@ import { normalizeCode } from "../integrations/flexxusCore.js";
 import { ajustesPorProducto, corteUtc } from "../integrations/flexxusCargados.js";
 import * as codigosBarra from "../integrations/flexxusCodigosBarra.js";
 import { leerExcelFlexxus } from "../integrations/flexxusExcel.js";
-import { readAppProducts, applyStockSync, buildSyncReport, traerStockDeFlexxus, leerStock, stockEntero } from "../integrations/flexxus.js";
+import { motivoParaFrenar } from "../utils/flexxusStockJob.js";
+import { readAppProducts, applyStockSync, buildSyncReport, leerStock, stockEntero } from "../integrations/flexxus.js";
 
 
 const router = Router();
@@ -532,7 +533,9 @@ router.post("/products/import", mustBeAdmin, upload.single("file"), (req, res) =
    CRUD Productos
    ========================= */
 
-router.get("/products/:id", mustBeAdmin, (req, res) => {
+router.get("/products/:id", mustBeAdmin, (req, res, next) => {
+  // "/products/history" está más abajo: sin esto, "history" se tomaba como un id.
+  if (req.params.id === "history") return next();
   const id = req.params.id;
   try {
     const row = adminGetProductById(id, req.user?.empresaId ?? 1);
@@ -2382,6 +2385,31 @@ router.put("/servicio-rubros/:serviceId", mustBeAdmin, (req, res) => {
 });
 
 /* =========================
+   Actividad: quién hizo qué
+   ========================= */
+router.get("/actividad", mustBeAdmin, (req, res) => {
+  try {
+    const empresaId = req.user?.empresaId ?? 1;
+    const dia = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
+    const desde = dia(req.query.desde), hasta = dia(req.query.hasta);
+    const filtros = ["empresa_id = ?"], params = [empresaId];
+    if (req.query.usuario) { filtros.push("usuario = ?"); params.push(String(req.query.usuario)); }
+    // Los días son argentinos; la base guarda UTC (03:00 UTC = 00:00 en Argentina).
+    if (desde) { filtros.push("fecha >= ?"); params.push(`${desde} 03:00:00`); }
+    if (hasta) { filtros.push("fecha < datetime(?, '+1 day')"); params.push(`${hasta} 03:00:00`); }
+    const where = filtros.join(" AND ");
+    const filas = db.prepare(`SELECT id, fecha, usuario, metodo, ruta, estado FROM actividad WHERE ${where} ORDER BY id DESC LIMIT ?`)
+      .all(...params, Math.min(Number(req.query.limit) || 500, 2000));
+    const usuarios = db.prepare(`SELECT DISTINCT usuario FROM actividad WHERE empresa_id = ? AND usuario IS NOT NULL ORDER BY usuario COLLATE NOCASE`)
+      .pluck().all(empresaId);
+    res.json({ ok: true, filas, usuarios });
+  } catch (e) {
+    console.error("[admin] GET /actividad error:", e?.message || e);
+    res.status(500).json({ error: "No se pudo cargar la actividad" });
+  }
+});
+
+/* =========================
    Historial de cambios de productos
    ========================= */
 
@@ -2389,8 +2417,9 @@ router.get("/products/history", mustBeAdmin, (req, res) => {
   try {
     ensureProductHistorialTable();
     const { productId, campo, tipo, from, to, q, limit = 500 } = req.query;
-    let sql = `SELECT * FROM ProductoHistorial WHERE 1=1`;
-    const params = [];
+    // El historial no tiene empresa: se toma la del insumo, así cada una ve lo suyo.
+    let sql = `SELECT * FROM ProductoHistorial WHERE product_id IN (SELECT CAST(ProductID AS TEXT) FROM Productos WHERE empresa_id = ?)`;
+    const params = [req.user?.empresaId ?? 1];
     if (productId) { sql += ` AND CAST(product_id AS TEXT) = CAST(? AS TEXT)`; params.push(productId); }
     if (campo && campo !== "todos") { sql += ` AND campo = ?`; params.push(campo); }
     if (tipo && tipo !== "todos") { sql += ` AND tipo = ?`; params.push(tipo); }
@@ -2411,8 +2440,8 @@ router.get("/products/history/summary", mustBeAdmin, (req, res) => {
   try {
     ensureProductHistorialTable();
     const { from, to, campo = "todos" } = req.query;
-    let where = `WHERE 1=1`;
-    const params = [];
+    let where = `WHERE product_id IN (SELECT CAST(ProductID AS TEXT) FROM Productos WHERE empresa_id = ?)`;
+    const params = [req.user?.empresaId ?? 1];
     if (campo && campo !== "todos") { where += ` AND campo = ?`; params.push(campo); }
     if (from) { where += ` AND fecha >= ?`; params.push(String(from).trim() + " 00:00:00"); }
     if (to) { where += ` AND fecha <= ?`; params.push(String(to).trim() + " 23:59:59"); }
@@ -3020,8 +3049,15 @@ router.post("/flexxus/stock/excel", mustBeAdmin, upload.single("file"), (req, re
 router.post("/flexxus/stock/api", mustBeAdmin, async (req, res) => {
   try {
     if (!configDesdeEnv()) return res.status(400).json({ error: "Faltan FLEXXUS_API_URL, FLEXXUS_USER o FLEXXUS_PASS en el .env" });
-    const filas = await traerStockDeFlexxus();
+    const leidas = await leerStock(crearClienteFlexxus(configDesdeEnv()));
+    const filas = leidas.map(({ code, stock }) => ({ code, stock }));
     if (!filas.length) return res.status(502).json({ error: "Flexxus no devolvió stock del depósito central" });
+    // El mismo freno que la sincronización automática: la base de prueba es una
+    // copia vieja y aplicarla pisaría el stock real con números de meses atrás.
+    if (String(req.query.aplicar || "") === "1") {
+      const freno = motivoParaFrenar(leidas, cruceDeStock({ query: { ceros: "1" } }, filas), Date.now());
+      if (freno) return res.status(409).json({ error: `No se aplicó: ${freno}. Podés mirar la comparación, pero no aplicarla.` });
+    }
     res.json(cruceDeStock(req, filas));
   } catch (e) {
     console.error("POST /admin/flexxus/stock/api error:", e?.message || e);
@@ -3064,7 +3100,7 @@ export function cruceDeStock(req, filas) {
       report.matched = report.matched.filter((m) => !retenidos.has(m.productId));
     }
 
-    const r = applyStockSync(report, { dryRun: !aplicar });
+    const r = applyStockSync(report, { dryRun: !aplicar, usuario: req.user?.username || null });
 
     return {
       aplicado: !r.dryRun,

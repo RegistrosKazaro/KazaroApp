@@ -12,6 +12,7 @@ import logoKazaro from "../assets/LogoHorizWhite.png";
 import "../styles/admin-panel.css";
 import "../styles/a11y.css";
 import EmployeesSection from "./EmployeesSection";
+import ActividadSection from "./ActividadSection";
 import MassReassignServicesSection from "./MassReassignServicesSection";
 import TwoFactorSection from "./TwoFactorSection";
 import StockCriticoSection from "./StockCriticoSection";
@@ -3947,6 +3948,10 @@ function ProductHistorialSection() {
     stock_edit:        { label: "Stock rápido", color: "#059669", bg: "#f0fdf4" },
     producto_creado:   { label: "Nuevo",     color: "#d97706", bg: "#fffbeb" },
     producto_eliminado:{ label: "Eliminado", color: "#dc2626", bg: "#fef2f2" },
+    flexxus:           { label: "Flexxus",   color: "#0b62a0", bg: "#e6f1fb" },
+    ingreso:           { label: "Ingreso",   color: "#2f7d46", bg: "#eaf5ee" },
+    devolucion:        { label: "Devolución", color: "#a85708", bg: "#fdf3e6" },
+    remanente:         { label: "Remanente", color: "#5b4b8a", bg: "#f1eefa" },
   };
   const CAMPO_LABELS = {
     stock:  { label: "Stock",  icon: "📦" },
@@ -4044,6 +4049,10 @@ function ProductHistorialSection() {
             <option value="manual_edit">Edición manual</option>
             <option value="stock_edit">Stock rápido</option>
             <option value="producto_creado">Producto nuevo</option>
+            <option value="ingreso">Ingreso</option>
+            <option value="devolucion">Devolución</option>
+            <option value="remanente">Remanente</option>
+            <option value="flexxus">Flexxus</option>
           </select>
         </label>
 
@@ -4247,6 +4256,7 @@ const NAV_GROUPS = [
     title: "Accesos",
     items: [
       { id: "employees", label: "Empleados" },
+      { id: "actividad", label: "Actividad" },
       { id: "twofa",     label: "Seguridad" },
     ],
   },
@@ -4256,7 +4266,7 @@ const NAV_GROUPS = [
 // El código de cada una queda intacto: para volver a mostrarlas, alcanza con
 // borrarlas de esta lista. Mientras tanto siguen alcanzables a mano, con
 // ?tab=<id> en la dirección, por si hace falta entrar una vez.
-const NAV_OCULTOS = new Set(["stockCritico", "incomingStock", "historial", "twofa"]);
+const NAV_OCULTOS = new Set(["stockCritico", "incomingStock", "twofa"]);
 
 const NAV_VISIBLE = NAV_GROUPS
   .map((g) => ({ ...g, items: g.items.filter((i) => !i.id || !NAV_OCULTOS.has(i.id)) }))
@@ -4280,6 +4290,7 @@ const NAV_ICONS = {
   historial:       ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 4v4h4M12 7v5l3 2"],
   budgets:         ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z", "M14 3v5h5M9 13h6M9 17h4"],
   reports:         ["M4 20V10M10 20V4M16 20v-7M22 20H2"],
+  actividad:       ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18", "M12 7v5l3 2"],
   employees:       ["M3 5h18v14H3z", "M9 8.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4M5.8 16.5a3.6 3.6 0 0 1 6.4 0M15 10h4M15 14h3"],
   twofa:           ["M4 10h16v10H4z", "M8 10V7a4 4 0 0 1 8 0v3"],
 };
@@ -4308,6 +4319,8 @@ const DESCRIPCIONES = {
   budgets: "Presupuesto y tope por pedido de cada servicio.",
   reports: "Quién pidió más, qué se pidió y devoluciones.",
   employees: "Usuarios, roles y accesos.",
+  actividad: "Quién hizo cada cosa y cuándo.",
+  historial: "Cambios de stock y precio de cada insumo, con quién los hizo.",
 };
 
 // Portada del panel: los mismos accesos del menú, con una línea que explica cada uno.
@@ -4532,6 +4545,7 @@ export default function AdminPanel() {
           {tab === "control" && <ControlPedidosSection />}
           {tab === "historial" && <ProductHistorialSection />}
           {tab === "employees" && <EmployeesSection />}
+          {tab === "actividad" && <ActividadSection />}
           {tab === "twofa" && <TwoFactorSection />}
           {tab === "flexxus" && <FlexxusMatchSection />}
           {tab === "flexxusDepositos" && <FlexxusDepositos />}

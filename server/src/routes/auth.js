@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import argon2 from "argon2";
 import { env } from "../utils/env.js";
-import { db, getUserById, getUserRoles, listServicesByUser, updateUserPasswordHash } from "../db.js";
+import { db, getUserById, getUserRoles, listServicesByUser, updateUserPasswordHash, registrarActividad } from "../db.js";
 import { getUserForLoginWithEmpresa, getEmpresaIdForUser } from "../db_multiempresa_patch.js";
 import { getEmpresaBySlug, listEmpresas } from "../utils/empresa.js";
 import { signToken } from "../middleware/auth.js";
@@ -174,6 +174,11 @@ router.post("/login", loginLimiter, async (req, res) => {
     }
 
     console.log(`[auth/login] intento: ${username} | empresa: ${empresa.slug}`);
+    // Los intentos fallidos también: sirven para ver si alguien prueba claves ajenas.
+    res.on("finish", () => registrarActividad({
+      empresaId: empresa.id, empleadoId: res.statusCode === 200 ? res.locals.empleadoId ?? null : null,
+      usuario: username, metodo: "POST", ruta: "/auth/login", estado: res.statusCode, ip: req.ip,
+    }));
 
     const row = getUserForLoginWithEmpresa(username, empresa.id);
     if (!row) {
@@ -202,6 +207,7 @@ router.post("/login", loginLimiter, async (req, res) => {
         return res.status(401).json({ ok: false, twofaRequired: true, error: "Código de verificación inválido" });
       }
     }
+    res.locals.empleadoId = row.id;
     const token = signToken(row.id, empresa.id);
     setSessionCookies(res, token);
 

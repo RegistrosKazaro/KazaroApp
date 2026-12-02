@@ -6,7 +6,7 @@
 //y se asocia al remito, El stock se ve modificado una vez que la factura se asocio correctamente 
 
 
-import { db } from "./db.js";
+import { db, registrarCambioProducto } from "./db.js";
 
 export function ensureIngresosTablas(){
     db.exec(`
@@ -155,9 +155,13 @@ export function asociarFactura({ empresaId, ingresoIds, ingresoId, numeroFactura
     const upStock = db.prepare(
       `UPDATE Productos SET Stock = COALESCE(Stock,0) + ? WHERE ProductID = ? AND empresa_id = ?`
     );
+    const antes = db.prepare(`SELECT ProductName AS nombre, Code AS codigo, COALESCE(Stock,0) AS stock FROM Productos WHERE ProductID = ?`);
     for (const l of aplicar) {
+      const p = antes.get(l.producto_id);
       upItem.run(l.precio, l.id);
       upStock.run(l.cantidad, l.producto_id, empresaId);
+      if (p) registrarCambioProducto({ productId: l.producto_id, nombre: p.nombre, codigo: p.codigo, campo: "stock",
+        anterior: p.stock, nuevo: p.stock + Number(l.cantidad), tipo: "ingreso", usuario });
     }
     db.prepare(
       `UPDATE ingresos_mercaderia

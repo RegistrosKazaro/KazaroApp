@@ -3646,6 +3646,36 @@ export function adminUpdateProduct(id, fields = {}) {
   return db.prepare(sql).get(id, id);
   
 }
+/* ============ Registro de actividad ============
+   Una fila por cada acción que modifica algo (POST/PUT/PATCH/DELETE) y por cada
+   intento de entrada. Lo escribe requireAuth para todas las rutas: así ninguna
+   queda afuera por olvido. No guarda cuerpos: ahí pueden ir contraseñas. */
+db.exec(`
+  CREATE TABLE IF NOT EXISTS actividad (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha       TEXT NOT NULL DEFAULT (datetime('now')),
+    empresa_id  INTEGER,
+    empleado_id INTEGER,
+    usuario     TEXT,
+    metodo      TEXT NOT NULL,
+    ruta        TEXT NOT NULL,
+    estado      INTEGER,
+    ip          TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_actividad_empresa_fecha ON actividad(empresa_id, fecha);
+  CREATE INDEX IF NOT EXISTS idx_actividad_usuario ON actividad(usuario);
+`);
+
+export function registrarActividad({ empresaId = null, empleadoId = null, usuario = null, metodo, ruta, estado = null, ip = null }) {
+  try {
+    db.prepare(`INSERT INTO actividad (empresa_id, empleado_id, usuario, metodo, ruta, estado, ip) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(empresaId, empleadoId, usuario, String(metodo), String(ruta).slice(0, 300), estado, ip);
+  } catch (e) {
+    // Que el registro falle nunca puede frenar lo que la persona estaba haciendo.
+    console.warn("[actividad] no se pudo registrar:", e?.message || e);
+  }
+}
+
 export function audit({ empresaId = null, usuario = null, accion, entidad = null, entidadId = null, detalle = null }) {
   try {
     db.prepare(

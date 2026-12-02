@@ -6,7 +6,7 @@ import {
   getServiceById, getServiceEmails, getServiceNameById,
   getBudgetSettingsByServiceId, DEFAULT_SERVICE_PCT,
   grupoDeServicio, gastoDelMesDelGrupo, destinoMailDeServicio,
-  getUserRoles, listServicesByUser, getUserById, db, idsServiciosConRepetir,
+  getUserRoles, listServicesByUser, getUserById, db, idsServiciosConRepetir, registrarCambioProducto,
 } from "../db.js";
 import { getWarehouseForChildService } from "../warehouses.js";
 import { generateRemitoPDFBuffer } from "../utils/remitoPdf.js";
@@ -576,9 +576,11 @@ router.put("/returns/:id/approve", requireAuth, requireRole(["deposito", "admin"
     if (d.empresa_id != null && Number(d.empresa_id) !== Number(empresaId)) return res.status(404).json({ error: "Devolución no encontrada" });
     if (d.estado !== "pendiente") return res.status(400).json({ error: "Ya fue resuelta" });
 
-    const prod = db.prepare(`SELECT Stock FROM Productos WHERE ProductID = ?`).get(d.producto_id);
+    const prod = db.prepare(`SELECT Stock, ProductName, Code FROM Productos WHERE ProductID = ?`).get(d.producto_id);
     const nuevo = Number(prod?.Stock || 0) + Number(d.cantidad);
     db.prepare(`UPDATE Productos SET Stock = ? WHERE ProductID = ?`).run(nuevo, d.producto_id);
+    registrarCambioProducto({ productId: d.producto_id, nombre: prod?.ProductName, codigo: prod?.Code, campo: "stock",
+      anterior: Number(prod?.Stock || 0), nuevo, tipo: "devolucion", usuario: req.user?.username || null });
     db.prepare(`UPDATE devoluciones SET estado = 'aprobada', aprobador_id = ?, fecha_resolucion = datetime('now') WHERE id = ?`).run(req.user.id, id);
     res.json({ ok: true, nuevoStock: nuevo });
   } catch (e) {

@@ -2,7 +2,7 @@
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { env } from "../utils/env.js";
-import { getUserForLogin, getUserById, getUserRoles, listServicesByUser } from "../db.js";
+import { getUserForLogin, getUserById, getUserRoles, listServicesByUser, registrarActividad } from "../db.js";
 import { getEmpresaIdForUser } from "../db_multiempresa_patch.js";
 
 async function comparePassword(input, userRow) {
@@ -91,6 +91,15 @@ export function requireAuth(req, res, next) {
       services,
       empresaId,
     };
+    // requireAuth puede correr dos veces en la misma ruta (router y ruta): una fila sola.
+    // Marcar una notificación como leída no es actividad: llenaría el registro de ruido.
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && !req.actividadRegistrada && !req.originalUrl.includes("/notifications/")) {
+      req.actividadRegistrada = true;
+      res.on("finish", () => registrarActividad({
+        empresaId, empleadoId: user.id, usuario: user.username ?? user.email ?? null,
+        metodo: req.method, ruta: req.originalUrl, estado: res.statusCode, ip: req.ip,
+      }));
+    }
     return next();
   } catch (e) {
     if (env.DEBUG_AUTH) console.error("[auth] requireAuth:", e?.message || e);

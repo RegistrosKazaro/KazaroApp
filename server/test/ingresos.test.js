@@ -78,13 +78,15 @@ test("asociar la factura sube el stock", async () =>{
     const { id, itemId } = remito(p, 50);
     
     const r = ing.asociarFactura({
-        empresaId: 1, ingresoId: id, numeroFactura: "A-0001-00001234", fechaFactura: "2026-10-27",
+        empresaId: 1, ingresoId: id, numeroFactura: "A-0001-00001234", fechaFactura: "2026-10-27", usuario: "compras.1",
         lineas: [{ itemId, cantidad: 50, precioUnitario: 1200}],
     });
 
     assert.equal(stockDe(p), 150);
     assert.equal(r.unidades, 50);
     assert.equal(r.lineas, 1);
+    const h = db.prepare("SELECT tipo, valor_anterior, valor_nuevo, usuario FROM ProductoHistorial WHERE product_id = ? ORDER BY id DESC").get(String(p));
+    assert.deepEqual({ ...h }, { tipo: "ingreso", valor_anterior: 100, valor_nuevo: 150, usuario: "compras.1" }, "el ingreso queda en el Historial con quién lo hizo");
 });
 
 test("la factura deja el precio unitario en la linea", async () =>{
