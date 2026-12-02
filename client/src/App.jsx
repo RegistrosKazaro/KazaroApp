@@ -104,10 +104,10 @@ function Layout() {
   // El operario de picking sólo prepara: no pide insumos, así que no tiene carrito.
   const isPickingSolo  = roles.includes("picking") && roles.length === 1;
   const pideInsumos    = !isPickingSolo && (!isAdmin || roles.includes("supervisor") || roles.includes("administrativo"));
-  // Desde el panel (/app/admin) el carrito y Mis pedidos van con el rol con que se pide:
-  // el carrito reconoce al supervisor por la dirección.
-  const basePedidos    = role !== "admin" ? base
-    : roles.includes("supervisor") ? "/app/supervisor" : "/app/administrativo";
+  // Desde un panel (admin o depósito) el carrito y Mis pedidos van con el rol con
+  // que se pide: el carrito reconoce al supervisor por la dirección.
+  const pide           = roles.includes("supervisor") ? "/app/supervisor" : roles.includes("administrativo") ? "/app/administrativo" : null;
+  const basePedidos    = (role === "admin" || role === "deposito") && pide ? pide : base;
 
   const userLabel =
     auth?.user?.username ||
