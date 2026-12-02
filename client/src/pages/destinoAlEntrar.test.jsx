@@ -61,6 +61,14 @@ describe("A dónde va cada uno al entrar", () => {
     expect(await screen.findByTestId("donde")).toHaveTextContent(destino);
   });
 
+  it("con Depósito y otro rol, puede elegir Depósito", async () => {
+    usuario = { roles: ["Administrativo", "Deposito"] };
+    const user = userEvent.setup();
+    montar("/roles");
+    await user.click(await screen.findByRole("button", { name: /Depósito/ }));
+    expect(await screen.findByTestId("donde")).toHaveTextContent("/app/deposito");
+  });
+
   it("con más de un rol se queda a elegir", async () => {
     usuario = { roles: ["Supervisor", "Administrativo"] };
     montar("/roles");

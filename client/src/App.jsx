@@ -101,7 +101,6 @@ function Layout() {
   const roles = (auth?.user?.roles || []).map((r) => String(r).toLowerCase());
   const isAdmin        = roles.includes("admin");
   const hasDeposito    = roles.includes("deposito");
-  const isDepositoSolo = hasDeposito && roles.length === 1;
   // El operario de picking sólo prepara: no pide insumos, así que no tiene carrito.
   const isPickingSolo  = roles.includes("picking") && roles.length === 1;
 
@@ -183,8 +182,8 @@ function Layout() {
           ) : (
             <>
               <span className="user">{userLabel}</span>
-              {isDepositoSolo && (
-                <NavLink to={`${base}/deposito`} className={navClass}>Depósito</NavLink>
+              {hasDeposito && (
+                <NavLink to="/app/deposito/deposito" className={navClass}>Depósito</NavLink>
               )}
 
               {roles.includes("supervisor") && (

@@ -66,7 +66,6 @@ export default function RoleSelect() {
   const hasSupervisor = rolesLower.some((r) => r.includes("super"));
   const hasDeposito = rolesLower.some((r) => r.includes("deposito"));
   const slug = String(empresa?.slug || user.empresaSlug || "kazaro").toLowerCase();
-  const isDepositoSolo = hasDeposito && rolesLower.length === 1;
 
   return (
     <div className={`app${slug === "pazar" ? " app--pazar" : ""}`}>
@@ -108,8 +107,8 @@ export default function RoleSelect() {
           </button>
         )}
 
-        {/* Depósito: sólo si ese es su ÚNICO rol */}
-        {isDepositoSolo && (
+        {/* Quien además pide insumos también tiene que poder entrar al depósito. */}
+        {hasDeposito && (
           <button
             type="button"
             className="service-card"
