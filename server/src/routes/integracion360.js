@@ -38,6 +38,8 @@ import { Router } from "express";
 import crypto from "crypto";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { db, audit, empresaVeTodosLosServicios, normalizarLegajo, normalizarDni } from "../db.js";
+import { sendMail } from "../utils/mailer.js";
+import { getMailConfigValue } from "../utils/empresa.js";
 
 const router = Router();
 const ORIGEN = "360";
@@ -694,6 +696,10 @@ router.post("/servicios", avisarIgnorados(CAMPOS_ALTA), (req, res) => {
     if (enOtra) advertencias.push(`Ya existe un servicio con el mismo nombre en ${enOtra.empresa} (id ${enOtra.id}).`);
     if (compartido) advertencias.push(`El servicio de 360 "${compartido.externo_id}" también está vinculado a este mismo servicio.`);
 
+    if (tipo === "creado") {
+      avisarServicioNuevo({ empresa, servicioId: vinculo.servicio_id, nombre, externoId, direccion, ciudad, supervisor: sup.datos, advertencias });
+    }
+
     return responder(tipo === "creado" ? 201 : 200, {
       resultado: tipo,
       ...respuestaServicio(vinculo, servicio, empresas),
@@ -704,6 +710,35 @@ router.post("/servicios", avisarIgnorados(CAMPOS_ALTA), (req, res) => {
     res.status(500).json({ error: "error_interno", mensaje: "No se pudo procesar el alta." });
   }
 });
+
+const escapar = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
+/**
+ * Aviso por mail de cada servicio NUEVO que crea 360 (pedido del usuario, 03/12/2026).
+ * Va a quien recibe siempre los pedidos de Kazaro, también si el servicio es de Pazar.
+ * No frena el alta: si el mail falla, sólo queda en el registro.
+ */
+export function avisarServicioNuevo({ empresa, servicioId, nombre, externoId, direccion, ciudad, supervisor, advertencias = [], enviar = sendMail }) {
+  const para = getMailConfigValue(1, "MAIL_ALWAYS", "nicolas.barcena@kazaro.com.ar");
+  const quien = empresaVeTodosLosServicios(Number(empresa.EmpresaID))
+    ? "Todos los supervisores de la empresa lo ven."
+    : supervisor ? `Legajo ${supervisor.legajo}${supervisor.nombre ? ` (${supervisor.nombre})` : ""}` : "Sin supervisor";
+  const filas = [
+    ["Empresa", empresa.nombre], ["Servicio", nombre], ["Número en la app", servicioId], ["Código en 360", externoId],
+    ["Dirección", [direccion, ciudad].filter(Boolean).join(", ") || "—"], ["Supervisor", quien],
+  ];
+  const pendientes = "Falta cargarle en el panel el presupuesto y los rubros de insumos: sin eso no puede pedir.";
+  const text = [`360 creó un servicio nuevo en ${empresa.nombre}.`, "", ...filas.map(([k, v]) => `${k}: ${v}`), "",
+    ...advertencias.map((a) => `Atención: ${a}`), pendientes].join("\n");
+  const html = `<p>360 creó un servicio nuevo en <b>${escapar(empresa.nombre)}</b>.</p>
+    <table cellpadding="4">${filas.map(([k, v]) => `<tr><td style="color:#555">${escapar(k)}</td><td><b>${escapar(v)}</b></td></tr>`).join("")}</table>
+    ${advertencias.map((a) => `<p style="color:#9e3131">Atención: ${escapar(a)}</p>`).join("")}
+    <p>${escapar(pendientes)}</p>`;
+  return Promise.resolve()
+    .then(() => enviar({ to: para, subject: `Servicio nuevo desde 360 — ${empresa.nombre}: ${nombre}`, text, html,
+      entityType: "Servicio", entityId: String(servicioId), empresaId: 1, exclusive: true, reintentos: true }))
+    .catch((e) => console.warn("[360] no se pudo avisar el servicio nuevo:", e?.message || e));
+}
 
 /** GET /v1/360/servicios/:externoId — para que 360 consulte cómo quedó un alta. */
 router.get("/servicios/:externoId", (req, res) => {
