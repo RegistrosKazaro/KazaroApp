@@ -44,6 +44,7 @@ import { sendMail, pauseMail, resumeMail, getMailPauseState } from "../utils/mai
 import { toISO, fmtAr, diaAr } from "../utils/fechas.js";
 import { sinAcentosSql, normalizarBusqueda } from "../utils/busqueda.js";
 import { sugerirRubro } from "../utils/rubrosSugeridos.js";
+import { leerMotivoAjuste } from "../motivosAjuste.js";
 import empresaRouter from "./admin_empresa_addon.js";
 import {
   asignar as asignarDepositoFlexxus,
@@ -699,6 +700,13 @@ router.put("/products/:id", mustBeAdmin, (req, res) => {
     }
 
     const estadoAntes = leerEstadoActualProducto(id);
+    let ajuste = null;
+    const stockPedido = req.body?.stock === "" ? 0 : req.body?.stock;
+    if (C_STOCK && stockPedido != null &&
+      Number(stockPedido) != Number(estadoAntes?.stock ?? 0)){
+        ajuste = leerMotivoAjuste(req.body);
+        if (ajuste.error) return res.status(400).json({ error : ajuste.error});
+      }
 
     const sets = [];
     const vals = [];
@@ -745,10 +753,9 @@ router.put("/products/:id", mustBeAdmin, (req, res) => {
     if (!info.changes) return res.status(404).json({ error: "Producto no encontrado" });
 
     const usuario = req.user?.username || req.user?.email || null;
-    const tipo = req.body?.stock !== undefined && Object.keys(req.body).length === 1 ? "stock_edit" : "manual_edit";
-
+    const tipo = req.body?.stock !== undefined && req.body?.name === undefined && req.body?.price === undefined ? "stock_edit" : "manual_edit";
     if (estadoAntes) {
-      if (req.body?.stock !== undefined)  registrarCambioProducto({ productId: id, nombre: estadoAntes.nombre, codigo: estadoAntes.codigo, campo: "stock",  anterior: estadoAntes.stock,  nuevo: req.body.stock  === "" ? 0 : Number(req.body.stock),  tipo, usuario });
+      if (req.body?.stock !== undefined)  registrarCambioProducto({ productId: id, nombre: estadoAntes.nombre, codigo: estadoAntes.codigo, campo: "stock",  anterior: estadoAntes.stock,  nuevo: req.body.stock  === "" ? 0 : Number(req.body.stock),  tipo, usuario, motivo: ajuste?.motivo, observacion: ajuste?.observacion });
       if (req.body?.price !== undefined)  registrarCambioProducto({ productId: id, nombre: estadoAntes.nombre, codigo: estadoAntes.codigo, campo: "precio", anterior: estadoAntes.precio, nuevo: req.body.price  === "" ? 0 : Number(req.body.price),  tipo, usuario });
       if (req.body?.name  !== undefined)  registrarCambioProducto({ productId: id, nombre: estadoAntes.nombre, codigo: estadoAntes.codigo, campo: "nombre", anterior: estadoAntes.nombre, nuevo: String(req.body.name).trim(), tipo, usuario });
       if (req.body?.code  !== undefined)  registrarCambioProducto({ productId: id, nombre: estadoAntes.nombre, codigo: estadoAntes.codigo, campo: "codigo", anterior: estadoAntes.codigo, nuevo: String(req.body.code ?? ""), tipo, usuario });
@@ -806,37 +813,6 @@ router.delete("/products/:id", mustBeAdmin, (req, res) => {
   }
 });
 
-router.patch("/products/:id/stock", mustBeAdmin, (req, res) => {
-  try {
-    const sch = prodSchemaOrThrow();
-    const { products } = sch.tables;
-    const { prodId, prodStock } = sch.cols;
-    if (!prodStock) return res.status(400).json({ error: "La tabla de productos no tiene columna de stock" });
-
-    const T = qid(products);
-    const C_ID = qid(prodId);
-    const C_STOCK = qid(prodStock);
-    const id = req.params.id;
-    const delta = Number(req.body?.delta ?? NaN);
-    if (!Number.isFinite(delta)) return res.status(400).json({ error: "delta inválido" });
-
-    const empresaId = req.user?.empresaId ?? 1;
-    const prodCols = db.prepare(`PRAGMA table_info(${T})`).all().map(c => c.name.toLowerCase());
-    const hasEmpresa = prodCols.includes("empresa_id");
-    if (hasEmpresa) {
-      const owner = db.prepare(`SELECT empresa_id FROM ${T} WHERE CAST(${C_ID} AS TEXT) = CAST(? AS TEXT)`).get(id);
-      if (!owner || Number(owner.empresa_id) !== Number(empresaId)) return res.status(404).json({ error: "Producto no encontrado" });
-    }
-
-    const r = db.prepare(`UPDATE ${T} SET ${C_STOCK} = COALESCE(${C_STOCK},0) + ? WHERE CAST(${C_ID} AS TEXT) = CAST(? AS TEXT)`).run(delta, id);
-    if (!r.changes) return res.status(404).json({ error: "Producto no encontrado" });
-
-    const row = db.prepare(`SELECT ${C_ID} AS id, ${C_STOCK} AS stock FROM ${T} WHERE CAST(${C_ID} AS TEXT) = CAST(? AS TEXT) LIMIT 1`).get(id);
-    res.json({ ok: true, product: row });
-  } catch {
-    res.status(500).json({ error: "No se pudo actualizar el stock" });
-  }
-});
 
 /* =========================
    IncomingStock
@@ -2416,13 +2392,14 @@ router.get("/actividad", mustBeAdmin, (req, res) => {
 router.get("/products/history", mustBeAdmin, (req, res) => {
   try {
     ensureProductHistorialTable();
-    const { productId, campo, tipo, from, to, q, limit = 500 } = req.query;
+    const { productId, campo, tipo,motivo, from, to, q, limit = 500 } = req.query;
     // El historial no tiene empresa: se toma la del insumo, así cada una ve lo suyo.
     let sql = `SELECT * FROM ProductoHistorial WHERE product_id IN (SELECT CAST(ProductID AS TEXT) FROM Productos WHERE empresa_id = ?)`;
     const params = [req.user?.empresaId ?? 1];
     if (productId) { sql += ` AND CAST(product_id AS TEXT) = CAST(? AS TEXT)`; params.push(productId); }
     if (campo && campo !== "todos") { sql += ` AND campo = ?`; params.push(campo); }
     if (tipo && tipo !== "todos") { sql += ` AND tipo = ?`; params.push(tipo); }
+    if (motivo && motivo !== "todos") {sql += ` AND motivo = ?`; params.push(motivo);}
     if (from) { sql += ` AND fecha >= ?`; params.push(String(from).trim() + " 00:00:00"); }
     if (to) { sql += ` AND fecha <= ?`; params.push(String(to).trim() + " 23:59:59"); }
     if (q && String(q).trim().length >= 2) { const like = `%${String(q).trim()}%`; sql += ` AND (product_name LIKE ? OR product_code LIKE ?)`; params.push(like, like); }
@@ -2789,11 +2766,9 @@ router.post("/products/:id/adjust-stock", mustBeAdmin, (req, res) => {
     const id = String(req.params.id);
     const empresaId = req.user?.empresaId ?? 1;
     const delta = Math.trunc(Number(req.body?.delta));
-    const motivo = String(req.body?.motivo || "").trim();
-    const tipo = String(req.body?.tipo || "ajuste_manual").trim();
     if (!Number.isFinite(delta) || delta === 0) return res.status(400).json({ error: "Delta inválido" });
-    if (!motivo) return res.status(400).json({ error: "El motivo es obligatorio" });
-
+    const ajuste = leerMotivoAjuste(req.body);
+    if (ajuste.error) return res.status(400).json({ error: ajuste.error });
     const prodCols = db.prepare(`PRAGMA table_info(${products})`).all().map(c => c.name.toLowerCase());
     const hasEmpresa = prodCols.includes("empresa_id");
     const row = db.prepare(`SELECT ${qid(prodName)} AS nombre, ${qid(prodStock)} AS stock${prodCode ? `, ${qid(prodCode)} AS code` : ""}${hasEmpresa ? ", empresa_id" : ""} FROM Productos WHERE ${qid(prodId)} = ?`).get(id);
@@ -2805,7 +2780,7 @@ router.post("/products/:id/adjust-stock", mustBeAdmin, (req, res) => {
     if (nuevo < 0) return res.status(400).json({ error: "El stock no puede quedar negativo" });
 
     db.prepare(`UPDATE Productos SET ${C_STOCK} = ? WHERE ${qid(prodId)} = ?`).run(nuevo, id);
-    registrarCambioProducto({ productId: id, nombre: row.nombre, codigo: row.code ?? null, campo: "stock", anterior, nuevo, tipo: `${tipo}: ${motivo}`, usuario: req.user?.username || "admin" });
+    registrarCambioProducto({ productId: id, nombre: row.nombre, codigo: row.code ?? null, campo: "stock", anterior, nuevo, tipo: "ajuste", usuario: req.user?.username || "admin", motivo: ajuste.motivo, observacion: ajuste.observacion });
 
     res.json({ ok: true, anterior, nuevo, delta });
   } catch (e) {

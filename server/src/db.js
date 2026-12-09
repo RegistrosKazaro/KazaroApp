@@ -531,12 +531,15 @@ export function ensureProductHistorialTable() {
       CREATE INDEX IF NOT EXISTS idx_ph_campo   ON ProductoHistorial(campo);
       CREATE INDEX IF NOT EXISTS idx_ph_tipo    ON ProductoHistorial(tipo);
     `);
+    const cols = db.prepare("PRAGMA table_info(ProductoHistorial)").all().map((c) => c.name);
+    if (!cols.includes("motivo")) db.exec("ALTER TABLE ProductoHistorial ADD COLUMN motivo TEXT");
+    if (!cols.includes("observacion")) db.exec("ALTER TABLE ProductoHistorial ADD COLUMN observacion TEXT");
   } catch (e) {
     console.error("[db] ensureProductHistorialTable error:", e?.message || e);
   }
 }
 
-export function registrarCambioProducto({ productId, nombre, codigo, campo, anterior, nuevo, tipo, usuario }) {
+export function registrarCambioProducto({ productId, nombre, codigo, campo, anterior, nuevo, tipo, usuario,motivo = null, observacion = null }) {
   try {
     ensureProductHistorialTable();
 
@@ -565,8 +568,8 @@ export function registrarCambioProducto({ productId, nombre, codigo, campo, ante
 
     db.prepare(`
       INSERT INTO ProductoHistorial
-        (product_id, product_name, product_code, fecha, tipo, campo, valor_anterior, valor_nuevo, diferencia, usuario)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (product_id, product_name, product_code, fecha, tipo, campo, valor_anterior, valor_nuevo, diferencia, usuario, motivo, observacion)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       String(productId),
       nombre  ?? null,
@@ -577,7 +580,9 @@ export function registrarCambioProducto({ productId, nombre, codigo, campo, ante
       (campo === "stock" || campo === "precio") ? antNum : (anterior ?? null),
       (campo === "stock" || campo === "precio") ? newNum : (nuevo    ?? null),
       diferencia,
-      usuario ?? null
+      usuario ?? null,
+      motivo ?? null,
+      observacion ?? null
     );
   } catch (e) {
     console.error("[db] registrarCambioProducto error:", e?.message || e);

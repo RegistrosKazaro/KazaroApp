@@ -19,6 +19,7 @@ import StockCriticoSection from "./StockCriticoSection";
 import ControlPedidosSection from "./ControlPedidosSection";
 import FlexxusDepositos from "../components/FlexxusDepositos";
 import { descargarRemitoExcel } from "../utils/descargarRemitoExcel";
+import { MOTIVOS_AJUSTE, pedirMotivoAjuste } from "../utils/motivosAjuste";
 const API_BASE_URL =
   (import.meta?.env && import.meta.env.VITE_API_URL) || "http://localhost:4000";
 
@@ -286,6 +287,14 @@ const onEdit = async (row) => {
   if (editingId === "__new__" || catTouched) {
     payload.catId = draft.catId || null;
   }
+  if (editingId && editingId !== "__new__") {
+    const antes = rows.find((it) => it.id === editingId);
+    if (payload.stock != null && payload.stock !== Number(antes?.stock ?? 0)) {
+      const m = pedirMotivoAjuste(`"${payload.name}": ${antes?.stock ?? 0} → ${payload.stock}`);
+      if (!m) return;
+      Object.assign(payload, m);
+    }
+  }
 
   try {
     if (editingId && editingId !== "__new__") {
@@ -329,10 +338,11 @@ const onEdit = async (row) => {
     if (deltaStr === null) return;
     const delta = parseInt(deltaStr, 10);
     if (!Number.isFinite(delta) || delta === 0) { alert("Cantidad inválida"); return; }
-    const motivo = window.prompt("Motivo del ajuste (obligatorio):", "");
-    if (motivo === null || !motivo.trim()) { alert("El motivo es obligatorio"); return; }
+    const m = pedirMotivoAjuste(`"${row.name}": ${row.stock ?? 0} → ${(row.stock ?? 0) + delta}`);
+    if (!m) return;
+    setErr("");
     try {
-      const { data } = await api.post(`/admin/products/${row.id}/adjust-stock`, { delta, motivo: motivo.trim(), tipo: delta > 0 ? "devolucion" : "ajuste_salida" });
+      const { data } = await api.post(`/admin/products/${row.id}/adjust-stock`, { delta, ...m });
       setRows((prev) => prev.map((it) => it.id === row.id ? { ...it, stock: data.nuevo } : it));
       setStatusMsg(`Stock ajustado: ${data.anterior} → ${data.nuevo}`);
     } catch (e) {
@@ -343,11 +353,16 @@ const onEdit = async (row) => {
   const saveStock = async (e) => {
     if (e?.preventDefault) e.preventDefault();
     if (!stockEdit?.id) return;
+    const fila = rows.find((it) => it.id === stockEdit.id);
+    const nuevo = Number(stockEdit.value);
+    let m = {};
+    if (nuevo !== Number(fila?.stock ?? 0)) {
+      m = pedirMotivoAjuste(`"${fila?.name}": ${fila?.stock ?? 0} → ${nuevo}`);
+      if (!m) return; // sigue editando
+    }
 
     try {
-      await api.put(`/admin/products/${stockEdit.id}`, {
-        stock: Number(stockEdit.value),
-      });
+      await api.put(`/admin/products/${stockEdit.id}`, { stock: nuevo, ...m });
       setRows((prev) =>
         prev.map((it) =>
           it.id === stockEdit.id ? { ...it, stock: Number(stockEdit.value) } : it
@@ -3934,6 +3949,7 @@ function ProductHistorialSection() {
     return d.toISOString().slice(0, 10);
   });
   const [to, setTo]               = useState(() => new Date().toISOString().slice(0, 10));
+  const [motivo, setMotivo]       = useState("todos");
 
   const niceCurrency = (n) => (n == null ? "—" : formatMoney(n));
   const niceNum = (n) => (n == null ? "—" : formatNumber(n));
@@ -3952,6 +3968,7 @@ function ProductHistorialSection() {
     ingreso:           { label: "Ingreso",   color: "#2f7d46", bg: "#eaf5ee" },
     devolucion:        { label: "Devolución", color: "#a85708", bg: "#fdf3e6" },
     remanente:         { label: "Remanente", color: "#5b4b8a", bg: "#f1eefa" },
+    ajuste:            { label: "Ajuste",    color: "#b45309", bg: "#fffbeb" },
   };
   const CAMPO_LABELS = {
     stock:  { label: "Stock",  icon: "📦" },
@@ -3967,7 +3984,7 @@ function ProductHistorialSection() {
         ? "/admin/products/history/summary"
         : "/admin/products/history";
 
-      const params = { campo, tipo, from, to, limit: 500 };
+      const params = { campo, tipo, motivo, from, to, limit: 500 };
       if (q.trim().length >= 2) params.q = q.trim();
 
       const { data } = await api.get(endpoint, { params });
@@ -3977,7 +3994,7 @@ function ProductHistorialSection() {
     } finally {
       setLoading(false);
     }
-  }, [vista, campo, tipo, from, to, q]);
+  }, [vista, campo, tipo, motivo, from, to, q]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -3987,14 +4004,14 @@ function ProductHistorialSection() {
     if (!rows.length) return;
     const headers = vista === "resumen"
       ? ["Producto","Código","Campo","Cambios","Valor inicial","Valor final","Aumentos","Bajas","Variación neta","Primer cambio","Último cambio"]
-      : ["Fecha","Producto","Código","Campo","Tipo","Valor anterior","Valor nuevo","Diferencia","Usuario"];
+      : ["Fecha","Producto","Código","Campo","Tipo","Valor anterior","Valor nuevo","Diferencia","Usuario","Motivo","Observación"];
 
     // Texto entre comillas; números sin comillas y con coma decimal, para que
     // Excel en español no los lea como separador de miles.
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const dataRows = vista === "resumen"
       ? rows.map(r => [esc(r.nombre||"—"), esc(r.codigo||"—"), esc(r.campo), csvNumber(r.total_cambios??0), csvNumber(r.valor_inicial??0), csvNumber(r.valor_final??0), csvNumber(r.total_aumentos??0), csvNumber(r.total_bajas??0), csvNumber(r.variacion_neta??0), esc(r.primer_cambio||"—"), esc(r.ultimo_cambio||"—")])
-      : rows.map(r => [esc(r.fecha), esc(r.product_name||"—"), esc(r.product_code||"—"), esc(r.campo), esc(r.tipo), csvNumber(r.valor_anterior??0), csvNumber(r.valor_nuevo??0), csvNumber(r.diferencia??0), esc(r.usuario||"—")]);
+      : rows.map(r => [esc(r.fecha), esc(r.product_name||"—"), esc(r.product_code||"—"), esc(r.campo), esc(r.tipo), csvNumber(r.valor_anterior??0), csvNumber(r.valor_nuevo??0), csvNumber(r.diferencia??0), esc(r.usuario||"—"), esc(r.motivo||""), esc(r.observacion||"")]);
 
     const csv = [headers.map(esc), ...dataRows].map(row => row.join(";")).join("\n");
     Object.assign(document.createElement("a"), {
@@ -4053,6 +4070,15 @@ function ProductHistorialSection() {
             <option value="devolucion">Devolución</option>
             <option value="remanente">Remanente</option>
             <option value="flexxus">Flexxus</option>
+            <option value="ajuste">Ajuste</option>
+          </select>
+        </label>
+
+        <label style={{ display:"flex", flexDirection:"column", gap:3, fontSize:"0.82rem", color:"#4b5563" }}>
+          <span style={{ fontWeight:600 }}>Motivo</span>
+          <select className="select" value={motivo} onChange={e => setMotivo(e.target.value)} style={{ minWidth:150 }}>
+            <option value="todos">Todos</option>
+            {MOTIVOS_AJUSTE.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
         </label>
 
@@ -4135,7 +4161,10 @@ function ProductHistorialSection() {
                 return (
                   <div key={r.id || i} className="t-row" style={{ display:"grid", gridTemplateColumns:"140px 1fr 80px 90px 110px 100px 100px 90px 110px", alignItems:"center" }}>
                     <div style={{ fontSize:"0.78rem", color:"#6b7280", fontVariantNumeric:"tabular-nums" }}>{niceDate(r.fecha)}</div>
-                    <div style={{ fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }} title={r.product_name}>{r.product_name || "—"}</div>
+                    <div style={{ overflow:"hidden" }}>
+                      <div style={{ fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }} title={r.product_name}>{r.product_name || "—"}</div>
+                      {r.motivo && <div style={{ fontSize:"0.72rem", color:"#b45309", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }} title={`${r.motivo}${r.observacion ? ` — ${r.observacion}` : ""}`}>{r.motivo}{r.observacion ? ` — ${r.observacion}` : ""}</div>}
+                    </div>
                     <div style={{ fontSize:"0.78rem", color:"#4b5563" }}>{r.product_code || "—"}</div>
                     <div style={{ fontSize:"0.8rem" }}>{campoInfo.icon} {campoInfo.label}</div>
                     <div>
