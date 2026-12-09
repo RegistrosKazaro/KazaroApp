@@ -35,6 +35,9 @@ import { corteUtc, ensureTablasCargados, estadosDeCarga, marcarCargado } from ".
 
 ensureTablasCargados(db);
 import * as ingresos from "../ingresos.js"
+import * as inventarios from "../inventarios.js";
+
+inventarios.ensureInventarios(db);
 
 const router = Router();
 console.log("[deposito] Router cargado: Modo Seguro (JS JOIN)");
@@ -1401,6 +1404,31 @@ router.get("/movimientos/:clave", mustWarehouse, (req, res) => {
    vez de mezclarse con el stock general. De acá sale por dos puertas: al
    stock (sirve, se reutiliza) o descartado (se venció, se rompió, se tira).
    Sin estas dos puertas sería un pozo donde todo entra y nada sale.          */
+   /* ========================= Toma de inventario =========================
+   Como en Flexxus: se abre, se carga lo contado y al cerrar se ajustan las
+   diferencias. La lógica está en ../inventarios.js.                        */
+function inventarioResponde(res, hacer) {
+  try {
+    res.json(hacer());
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    console.error("[deposito] inventario:", e);
+    res.status(500).json({ error: "No se pudo completar la operación del inventario" });
+  }
+}
+const quien = (req) => req.user?.username || req.user?.email || null;
+
+router.get("/inventarios", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => ({ rows: inventarios.listar(db, getEmpresaId(req)) })));
+router.post("/inventarios", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => inventarios.crear(db, { empresaId: getEmpresaId(req), nombre: req.body?.nombre, usuario: quien(req) })));
+router.get("/inventarios/:id", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => inventarios.detalle(db, getEmpresaId(req), req.params.id)));
+router.put("/inventarios/:id/items/:productoId", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => inventarios.guardarConteo(db, { empresaId: getEmpresaId(req), id: req.params.id,
+    productoId: req.params.productoId, contado: req.body?.contado ?? null, usuario: quien(req) })));
+router.post("/inventarios/:id/cerrar", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => inventarios.cerrar(db, { empresaId: getEmpresaId(req), id: req.params.id, usuario: quien(req) })));
 
 router.get("/remanentes", mustWarehouse, (req, res) => {
   try {

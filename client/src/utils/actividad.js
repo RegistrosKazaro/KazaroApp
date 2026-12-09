@@ -38,6 +38,11 @@ const REGLAS = [
   [/^PUT \/orders\/returns\/(\d+)\/approve$/, (m) => `Aprobó la devolución ${m[1]} (sube el stock)`],
   [/^PUT \/orders\/returns\/(\d+)\/reject$/, (m) => `Rechazó la devolución ${m[1]}`],
 
+  // Toma de inventario
+  [/^POST \/deposito\/inventarios$/, () => "Abrió un inventario"],
+  [/^PUT \/deposito\/inventarios\/(\d+)\/items\/(\d+)$/, (m) => `Cargó el conteo del insumo ${m[2]} (inventario #${m[1]})`],
+  [/^POST \/deposito\/inventarios\/(\d+)\/cerrar$/, (m) => `Cerró el inventario #${m[1]} y ajustó las diferencias`],
+  
   // Insumos
   [/^POST \/admin\/products\/(\d+)\/adjust-stock$/, (m) => `Ajustó el stock del insumo ${m[1]}`],
   [/^PATCH \/admin\/products\/(\d+)\/stock$/, (m) => `Cambió el stock del insumo ${m[1]}`],

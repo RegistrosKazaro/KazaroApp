@@ -15,6 +15,7 @@ import PreparacionDeposito from "../components/PreparacionDeposito";
 import RemanentesDeposito from "../components/RemanentesDeposito";
 import MovimientosDeposito from "../components/MovimientosDeposito";
 import IngresosDeposito from "../components/IngresosDeposito";
+import InventarioDeposito from "../components/InventarioDeposito";
 import { descargarRemitoExcel } from "../utils/descargarRemitoExcel";
 
 function isoToday() { return new Date().toISOString().slice(0, 10); }
@@ -1569,6 +1570,7 @@ export default function Deposito() {
             ["devoluciones", "Devoluciones"],
             ["ingresos", "Ingresos"],
             ["remanentes", "Remanentes"],
+            ["inventario", "Inventario"],
             ["movimientos", "Movimientos"],
             ["despachos", "Control de despachos"],
             ["trazabilidad", "Trazabilidad"],
@@ -1901,6 +1903,13 @@ export default function Deposito() {
       {activeView === "ingresos" && (
         <div style={{ marginTop: 16 }}>
           <IngresosDeposito />
+        </div>
+      )}
+      
+      {/* ===== TOMA DE INVENTARIO (conteo y ajuste de diferencias) ===== */}
+      {activeView === "inventario" && (
+        <div style={{ marginTop: 16 }}>
+          <InventarioDeposito />
         </div>
       )}
 

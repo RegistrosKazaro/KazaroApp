@@ -3969,6 +3969,7 @@ function ProductHistorialSection() {
     devolucion:        { label: "Devolución", color: "#a85708", bg: "#fdf3e6" },
     remanente:         { label: "Remanente", color: "#5b4b8a", bg: "#f1eefa" },
     ajuste:            { label: "Ajuste",    color: "#b45309", bg: "#fffbeb" },
+    inventario:        { label: "Inventario", color: "#0f766e", bg: "#f0fdfa" },
   };
   const CAMPO_LABELS = {
     stock:  { label: "Stock",  icon: "📦" },
@@ -4071,6 +4072,7 @@ function ProductHistorialSection() {
             <option value="remanente">Remanente</option>
             <option value="flexxus">Flexxus</option>
             <option value="ajuste">Ajuste</option>
+            <option value="inventario">Inventario</option>
           </select>
         </label>
 
