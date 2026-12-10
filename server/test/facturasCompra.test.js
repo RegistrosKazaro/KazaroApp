@@ -108,3 +108,39 @@ test("remito con ficha: sin factura completa no sube el stock; con ella sí, y n
   // Pazar no puede usar la ficha de Kazaro.
   assert.throws(() => ing.crearRemito({ empresaId: 2, proveedorId, numero: "X", items: [{ productoId: p, cantidad: 1 }] }), /no existe/);
 });
+
+/* ===== Parte 3c: notas de crédito/débito y cuenta corriente ===== */
+test("cuenta corriente: la factura suma, la NC resta, la ND suma; vencimientos y separación por empresa", op, async () => {
+  const fc = await import("../src/facturasCompra.js");
+  const { id: proveedorId } = prov.crear(db, { empresaId: 1, datos: { razonSocial: "Cuenta Test SA", cuit: "20123456786", condicionIva: RI, plazoPagoDias: "30" } });
+  const code = `CC${Date.now()}`.slice(-14);
+  const p = Number(db.prepare(`INSERT INTO Productos (ProductName, Precio, Stock, empresa_id, is_active, Code) VALUES (?, 1, 0, 1, 1, ?)`)
+    .run(`CC ${code}`, code).lastInsertRowid);
+  const rid = ing.crearRemito({ empresaId: 1, proveedorId, numero: `RCC${Date.now()}`, items: [{ productoId: p, cantidad: 1 }] });
+  const itemId = db.prepare(`SELECT id FROM ingreso_items WHERE ingreso_id = ?`).get(rid).id;
+  const factura = { letra: "A", puntoVenta: 1, numero: 50, alicuotas: [{ alicuota: 21, neto: 1000 }], total: 1210 };
+  ing.asociarFactura({ empresaId: 1, ingresoId: rid, fechaFactura: "2026-11-01", lineas: [{ itemId, cantidad: 1 }], comprobante: factura });
+
+  const nota = (tipo, total, extra = {}) => fc.cargarNota(db, { empresaId: 1, proveedorId, tipo, fecha: "2026-11-05", observaciones: "devolución",
+    comprobante: { letra: "A", puntoVenta: 1, numero: 50, alicuotas: [{ alicuota: 21, neto: total / 1.21 }], total }, ...extra });
+  // La NC tiene su propia numeración: el mismo número que la factura no choca.
+  nota("NC", 121);
+  nota("ND", 242);
+  assert.throws(() => nota("NC", 121), /ya está cargada/);
+  assert.throws(() => nota("NC", 121, { observaciones: " " }), /motivo/);
+  assert.throws(() => nota("XX", 121), /crédito o de débito/);
+  assert.throws(() => fc.cargarNota(db, { empresaId: 2, proveedorId, tipo: "NC", fecha: "2026-11-05", observaciones: "x", comprobante: {} }), /no encontrado/);
+
+  const cc = fc.cuentaCorriente(db, { empresaId: 1, proveedorId });
+  assert.deepEqual(cc.movimientos.map((m) => [m.tipo, m.debe, m.haber, m.saldo]), [
+    ["FC", 1210, 0, 1210], ["NC", 0, 121, 1089], ["ND", 242, 0, 1331],
+  ]);
+  assert.equal(cc.saldo, 1331);
+  assert.equal(cc.movimientos[0].vencimiento, "2026-12-01");   // 01/11 + 30 días
+  assert.equal(cc.movimientos[0].vencido, true);
+  assert.equal(cc.movimientos[1].vencimiento, null, "la NC no vence");
+  assert.match(cc.movimientos[0].remitos, /^RCC/);
+  assert.equal(fc.saldos(db, 1).get(proveedorId), 1331);
+  assert.equal(fc.saldos(db, 2).get(proveedorId), undefined);
+  assert.throws(() => fc.cuentaCorriente(db, { empresaId: 2, proveedorId }), /no encontrado/);
+});

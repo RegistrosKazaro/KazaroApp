@@ -5,6 +5,8 @@
 // No se borran: se desactivan, para no perder lo que ya tienen cargado.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
+import { formatMoney } from "../utils/format";
+import CuentaProveedor from "./CuentaProveedor";
 
 const VACIO = {
   razonSocial: "", nombreFantasia: "", cuit: "", condicionIva: "", iibbCondicion: "", iibbNumero: "",
@@ -19,6 +21,7 @@ export default function ProveedoresDeposito() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [cuentaDe, setCuentaDe] = useState(null);   // proveedor con la cuenta corriente abierta
 
   const cargar = useCallback(async () => {
     try {
@@ -75,6 +78,14 @@ export default function ProveedoresDeposito() {
       </select>
     </label>
   );
+
+  // ===== Cuenta corriente =====
+  if (cuentaDe) {
+    const cond = datos.condicionesIva.find((c) => c.codigo === cuentaDe.condicionIva);
+    const ficha = { ...cuentaDe, condicionNombre: cond?.nombre ?? "",
+      letras: cond?.letras.length ? cond.letras : ["A", "M", "B", "C", "E"], provincias: datos.provincias };
+    return <CuentaProveedor ficha={ficha} onVolver={() => { setCuentaDe(null); cargar(); }} />;
+  }
 
   // ===== Formulario =====
   if (ficha) {
@@ -142,7 +153,8 @@ export default function ProveedoresDeposito() {
         <table className="deposito-table" aria-label="Proveedores">
           <thead>
             <tr><th scope="col">Razón social</th><th scope="col">CUIT</th><th scope="col">IVA</th>
-              <th scope="col">Contacto</th><th scope="col">Estado</th><th /></tr>
+              <th scope="col">Contacto</th><th scope="col">Estado</th>
+              <th scope="col" className="deposito-th--numeric" title="Lo facturado menos las notas de crédito">Saldo</th><th /></tr>
           </thead>
           <tbody>
             {filas.map((p) => (
@@ -152,7 +164,13 @@ export default function ProveedoresDeposito() {
                 <td>{nombreIva(p.condicionIva)}</td>
                 <td>{[p.contacto, p.telefono, p.email].filter(Boolean).join(" · ") || "—"}</td>
                 <td>{p.activo ? "Activo" : "Inactivo"}</td>
-                <td><button type="button" className="pill pill--ghost" onClick={() => abrir(p)}>Editar</button></td>
+                <td className="deposito-td--numeric">{p.saldo ? formatMoney(p.saldo) : "—"}</td>
+                <td>
+                  <div className="deposito-header-actions" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                    <button type="button" className="pill pill--ghost" onClick={() => { setMsg(""); setCuentaDe(p); }}>Cuenta</button>
+                    <button type="button" className="pill pill--ghost" onClick={() => abrir(p)}>Editar</button>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>

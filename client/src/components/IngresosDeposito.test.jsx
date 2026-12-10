@@ -312,12 +312,12 @@ describe("Ingreso de mercadería", () => {
     await user.type(within(panel).getByLabelText("Importe de la percepción"), "12.34");
 
     const boton = within(panel).getByRole("button", { name: /Asociar factura/ });
-    await user.type(within(panel).getByLabelText("Total de la factura"), "1222.35");
+    await user.type(within(panel).getByLabelText("Total del comprobante"), "1222.35");
     expect(within(panel).getByText(/no cierra/)).toBeTruthy();
     expect(boton.disabled).toBe(true);
 
-    await user.clear(within(panel).getByLabelText("Total de la factura"));
-    await user.type(within(panel).getByLabelText("Total de la factura"), "1222.34");
+    await user.clear(within(panel).getByLabelText("Total del comprobante"));
+    await user.type(within(panel).getByLabelText("Total del comprobante"), "1222.34");
     expect(within(panel).getByText(/cierra con el total/)).toBeTruthy();
     await user.click(boton);
 
