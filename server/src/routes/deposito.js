@@ -725,10 +725,13 @@ router.get("/trazabilidad", mustWarehouse, (req, res) => {
              COALESCE(SUM(i.cantidad_original), SUM(i.Cantidad)) AS pidio,
              COALESCE(SUM(i.Cantidad),0) AS cantidad,
              COALESCE(SUM(i.cantidad_pendiente),0) AS pendiente,
-             COALESCE(MAX(d.devuelto),0) AS devuelto
+             COALESCE(MAX(d.devuelto),0) AS devuelto,
+             COALESCE(MAX(r.prestado),0) AS volvio
       FROM PedidoItems i
       LEFT JOIN v_devoluciones_aprobadas d
         ON d.pedido_id = i.PedidoID AND d.producto_id = i.ProductoID
+      LEFT JOIN v_equipamiento_prestado r
+        ON r.pedido_id = i.PedidoID AND r.producto_id = i.ProductoID
       WHERE i.PedidoID IN (${ph})
       GROUP BY i.PedidoID, i.ProductoID
     `).all(...ids);
@@ -743,14 +746,17 @@ router.get("/trazabilidad", mustWarehouse, (req, res) => {
       const pendiente = Number(it.pendiente || 0);
       const devuelto = Number(it.devuelto || 0);
       const entregado = Math.max(0, cantidad - pendiente);
-      const neto = Math.max(0, entregado - devuelto);
+      // "Va y vuelve" (tachos, palas): volvió al stock pero no es devolución de consumo.
+      // Antes no se mostraba y el neto lo daba como si se hubiera quedado en el servicio.
+      const volvio = Math.min(Number(it.volvio || 0), Math.max(0, entregado - devuelto));
+      const neto = Math.max(0, entregado - devuelto - volvio);
 
       if (!porPedido.has(it.pedidoId)) porPedido.set(it.pedidoId, []);
       porPedido.get(it.pedidoId).push({
         productId: Number(it.productId),
         codigo: it.codigo || "", nombre: it.nombre || "—",
         precio: Number(it.precio || 0),
-        pidio, entregado, pendiente, devuelto, neto,
+        pidio, entregado, pendiente, devuelto, volvio, neto,
         // El depósito cambió la cantidad respecto de lo pedido.
         ajustado: cantidad !== pidio,
         agregado: pidio === 0,
@@ -764,7 +770,7 @@ router.get("/trazabilidad", mustWarehouse, (req, res) => {
       if (!its.length) continue;
 
       const tienePendiente = its.some((i) => i.pendiente > 0);
-      const tieneDevolucion = its.some((i) => i.devuelto > 0);
+      const tieneDevolucion = its.some((i) => i.devuelto > 0 || i.volvio > 0);
       const tieneAjuste = its.some((i) => i.ajustado);
       const hayDiferencia = tienePendiente || tieneDevolucion || tieneAjuste;
       if (soloDif && !hayDiferencia) continue;
@@ -790,6 +796,7 @@ router.get("/trazabilidad", mustWarehouse, (req, res) => {
           entregado: its.reduce((s, i) => s + i.entregado, 0),
           pendiente: its.reduce((s, i) => s + i.pendiente, 0),
           devuelto: its.reduce((s, i) => s + i.devuelto, 0),
+          volvio: its.reduce((s, i) => s + i.volvio, 0),
           neto: its.reduce((s, i) => s + i.neto, 0),
           monto: its.reduce((s, i) => s + i.neto * i.precio, 0),
         },
@@ -808,6 +815,7 @@ router.get("/trazabilidad", mustWarehouse, (req, res) => {
         entregado: salida.reduce((s, p) => s + p.totales.entregado, 0),
         pendiente: salida.reduce((s, p) => s + p.totales.pendiente, 0),
         devuelto: salida.reduce((s, p) => s + p.totales.devuelto, 0),
+        volvio: salida.reduce((s, p) => s + p.totales.volvio, 0),
       },
     });
   } catch (e) {

@@ -67,14 +67,14 @@ export default function Trazabilidad() {
   const exportar = () => {
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const filas = [["Pedido", "Fecha", "Servicio", "Solicitante", "Codigo", "Insumo",
-      "Pidio", "Entrego", "Pendiente", "Devuelto", "Neto", "Listo para retirar", "Retirado"]
+      "Pidio", "Entrego", "Pendiente", "Devuelto", "Volvio (va y vuelve)", "Quedo en el servicio", "Listo para retirar", "Retirado"]
       .map(esc).join(";")];
     for (const p of pedidos) {
       for (const i of p.items) {
         filas.push([esc(p.numero), esc(p.pedidoAr), esc(p.servicio || "(administrativo)"),
           esc(p.solicitante), esc(i.codigo), esc(i.nombre),
           csvNumber(i.pidio), csvNumber(i.entregado), csvNumber(i.pendiente),
-          csvNumber(i.devuelto), csvNumber(i.neto),
+          csvNumber(i.devuelto), csvNumber(i.volvio ?? 0), csvNumber(i.neto),
           esc(p.listoAr), esc(p.retiradoAr)].join(";"));
       }
     }
@@ -114,6 +114,11 @@ export default function Trazabilidad() {
           El recorrido completo de cada pedido: lo que pidió el supervisor, lo que ajustó el
           depósito, lo que salió, lo que quedó pendiente y lo que se devolvió. Por defecto se
           muestran <strong>sólo los pedidos con alguna diferencia</strong>.
+        </p>
+        <p className="tz-sub">
+          <strong>Devol.</strong>: volvió sin usar y no cuenta como consumo. <strong>Volvió</strong>: equipamiento
+          que va y vuelve (tachos, palas, cabos): volvió al stock, el servicio lo usó y no se le cobra.
+          <strong> Quedó</strong>: lo que sigue en el servicio = Entregó − Devol. − Volvió.
         </p>
       </div>
 
@@ -175,7 +180,8 @@ export default function Trazabilidad() {
                 <tr>
                   <th>Pedido</th><th>Servicio</th>
                   <th className="num">Pidió</th><th className="num">Entregó</th>
-                  <th className="num">Pend.</th><th className="num">Devol.</th><th className="num">Neto</th>
+                  <th className="num">Pend.</th><th className="num">Devol.</th><th className="num">Volvió</th>
+                  <th className="num">Quedó</th>
                   <th>Qué pasó</th><th />
                 </tr>
               </thead>
@@ -197,6 +203,7 @@ export default function Trazabilidad() {
                         <td className="num">{formatNumber(p.totales.entregado)}</td>
                         <td className="num"><Num v={p.totales.pendiente} destacado color="#b45309" /></td>
                         <td className="num"><Num v={p.totales.devuelto} destacado color="#b45309" /></td>
+                        <td className="num"><Num v={p.totales.volvio} destacado color="#0f766e" /></td>
                         <td className="num tz-fuerte">{formatNumber(p.totales.neto)}</td>
                         <td>
                           <div className="tz-marcas">
@@ -217,7 +224,7 @@ export default function Trazabilidad() {
 
                       {esta && (
                         <tr className="tz-fila-detalle">
-                          <td colSpan={9}>
+                          <td colSpan={10}>
                             <div className="tz-detalle">
                               <div className="tz-linea">
                                 <span className="tz-paso">Pidió {p.pedidoAr}</span>
@@ -233,7 +240,7 @@ export default function Trazabilidad() {
                                     <th>Código</th><th>Insumo</th>
                                     <th className="num">Pidió</th><th className="num">Entregó</th>
                                     <th className="num">Pend.</th><th className="num">Devol.</th>
-                                    <th className="num">Neto</th><th />
+                                    <th className="num">Volvió</th><th className="num">Quedó</th><th />
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -245,11 +252,15 @@ export default function Trazabilidad() {
                                       <td className="num">{formatNumber(i.entregado)}</td>
                                       <td className="num"><Num v={i.pendiente} destacado color="#b45309" /></td>
                                       <td className="num"><Num v={i.devuelto} destacado color="#b45309" /></td>
+                                      <td className="num"><Num v={i.volvio} destacado color="#0f766e" /></td>
                                       <td className="num tz-fuerte">{formatNumber(i.neto)}</td>
                                       <td>
-                                        {i.agregado ? <span className="tz-marca">lo agregó el depósito</span>
-                                          : i.ajustado ? <span className="tz-marca">pidió {formatNumber(i.pidio)}</span>
-                                            : null}
+                                        <div className="tz-marcas">
+                                          {i.agregado ? <span className="tz-marca">lo agregó el depósito</span>
+                                            : i.ajustado ? <span className="tz-marca">pidió {formatNumber(i.pidio)}</span>
+                                              : null}
+                                          {i.volvio > 0 && <span className="tz-marca">va y vuelve</span>}
+                                        </div>
                                       </td>
                                     </tr>
                                   ))}
