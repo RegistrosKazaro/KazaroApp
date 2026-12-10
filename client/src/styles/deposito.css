@@ -1045,3 +1045,30 @@
   font-size: 13px; font-weight: 600; text-decoration: underline; cursor: pointer; white-space: nowrap; }
 .mov-unidades { font-size: 16px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
 .mov-unidades.is-cero { color: #64748b; }
+
+/* ---- Menú lateral como el panel admin (10/12/2026) ----
+   El layout (.admin-shell / .admin-side / .admin-content) es el del admin, así
+   heredan los temas de Kazaro y Pazar. Acá sólo lo propio del depósito. */
+.deposito-page.deposito-shell {
+  padding: 0;
+}
+.deposito-shell .admin-side-link {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.deposito-shell .page-header .deposito-title {
+  font-size: 1.25rem;
+}
+/* En pantalla chica: botón Menú a la izquierda y título centrado, como el admin. */
+@media (max-width: 1080px) {
+  .deposito-shell .page-header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+  }
+  .deposito-shell .page-header .admin-menu-btn { justify-self: start; }
+}

@@ -17,6 +17,7 @@ import MovimientosDeposito from "../components/MovimientosDeposito";
 import IngresosDeposito from "../components/IngresosDeposito";
 import InventarioDeposito from "../components/InventarioDeposito";
 import ProveedoresDeposito from "../components/ProveedoresDeposito";
+import VentanaRetiroDialog from "../components/VentanaRetiroDialog";
 import { descargarRemitoExcel } from "../utils/descargarRemitoExcel";
 
 function isoToday() { return new Date().toISOString().slice(0, 10); }
@@ -43,6 +44,41 @@ function parseDateToMs(raw) {
     const d = new Date(s.includes("+") || s.endsWith("Z") ? s : s + "-03:00");
     return d.getTime();
   } catch { return NaN; }
+}
+
+// Menú lateral del depósito, agrupado como el del panel admin.
+const DEP_NAV = [
+  { title: "Pedidos", items: [["pedidos", "Pedidos"], ["preparacion", "Preparación"], ["despachos", "Control de despachos"],
+    ["trazabilidad", "Trazabilidad"], ["papelera", "Papelera"]] },
+  { title: "Stock", items: [["ingresos", "Ingresos"], ["inventario", "Inventario"], ["movimientos", "Movimientos"],
+    ["remanentes", "Remanentes"], ["devoluciones", "Devoluciones"]] },
+  { title: "Compras", items: [["proveedores", "Proveedores"]] },
+];
+const DEP_ICONS = {
+  pedidos:      ["M9 4h6v3H9zM7 5H5v15h14V5h-2M9 12h6M9 16h4"],
+  preparacion:  ["M5 8h14l-1.5 11h-11z", "M9 8V6a3 3 0 0 1 6 0v2"],
+  despachos:    ["M9 4h6v3H9zM7 5H5v15h14V5h-2", "M9 13l2 2 4-4"],
+  trazabilidad: ["M5 6a2 2 0 1 0 0 .01M19 18a2 2 0 1 0 0 .01", "M5 8v4a4 4 0 0 0 4 4h8"],
+  papelera:     ["M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"],
+  ingresos:     ["M3 7h11v9H3zM14 10h4l3 3v3h-7z", "M7 20a2 2 0 1 1 0-4 2 2 0 0 1 0 4M17 20a2 2 0 1 1 0-4 2 2 0 0 1 0 4"],
+  inventario:   ["M21 8 12 3 3 8v8l9 5 9-5Z", "M3 8l9 5 9-5M12 13v8"],
+  movimientos:  ["M4 8h13l-3-3M20 16H7l3 3"],
+  remanentes:   ["M4 20V10M10 20V4M16 20v-7M22 20H2"],
+  devoluciones: ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 4v4h4"],
+  proveedores:  ["M3 21h18M5 21V8l7-4 7 4v13", "M9 21v-6h6v6"],
+};
+
+/** Contador de días listo para retirar: lo que ve el depósito en la fila. */
+function contadorRetiro(o) {
+  if (o.status !== "closed" || o.diasListo == null) return null;
+  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Cordoba" });
+  const dm = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : "");
+  const horario = o.retiroFecha && o.retiroDesde ? `${dm(o.retiroFecha)} de ${o.retiroDesde} a ${o.retiroHasta} hs` : null;
+  const dias = (n) => `${n} día${n === 1 ? "" : "s"}`;
+  if (o.retiroAt) return { texto: `Estuvo ${dias(o.diasListo)} listo`, color: "#475569", horario };
+  if (o.retiroFecha && o.retiroFecha > hoy) return { texto: `Se retira desde el ${dm(o.retiroFecha)}`, color: "#2563eb", horario };
+  const n = o.diasListo;
+  return { texto: n === 0 ? "Listo hoy" : `Listo hace ${dias(n)}`, color: n >= 3 ? "#b91c1c" : "#b45309", horario };
 }
 
 function calcDuration(fromRaw, toRaw) {
@@ -624,6 +660,10 @@ function DepositoOrdersPanel({ pedidosPorDia }) {
   const [orders, setOrders] = useState([]);
   const [err, setErr] = useState("");
   const [okMsg, setOkMsg] = useState("");
+  // Pedido que se está por marcar "listo para retirar": falta el día y horario.
+  const [cerrando, setCerrando] = useState(null);
+  const [cerrandoErr, setCerrandoErr] = useState("");
+  const [cerrandoEnvio, setCerrandoEnvio] = useState(false);
   const [q, setQ] = useState("");
   const qDeb = useDebounced(q, 250);
   const [sort, setSort] = useState("fecha_desc");
@@ -864,10 +904,20 @@ function DepositoOrdersPanel({ pedidosPorDia }) {
       + `Si lo cerrás ahora se le cobra al servicio todo lo pedido, no lo preparado. `
       + `Lo mejor es esperar a que termine.\n\n¿Cerrar igual?`
     )) return;
-    try { await api.put(rutaAccion(o, "close"), {}, { withCredentials: true }); }
-    catch (e) { setErr(e?.response?.data?.error || e.message || "Error"); return; }
+    setCerrandoErr("");
+    setCerrando(o);
+  };
+
+  const confirmarCierre = async (ventana) => {
+    const o = cerrando;
+    setCerrandoEnvio(true); setCerrandoErr("");
+    try { await api.put(rutaAccion(o, "close"), ventana, { withCredentials: true }); }
+    catch (e) { setCerrandoErr(e?.response?.data?.error || e.message || "Error"); return; }
+    finally { setCerrandoEnvio(false); }
+    setCerrando(null);
     quitarDeLista(o);
   };
+  const cancelarCierre = useCallback(() => setCerrando(null), []);
 
   // Dar de baja lo que quedó pendiente: cuando pasa mucho tiempo (otro mes,
   // se vuelve a pedir) ya no se va a entregar. Lo entregado no cambia, así
@@ -956,6 +1006,10 @@ function DepositoOrdersPanel({ pedidosPorDia }) {
 
   return (
     <div className="deposito-orders-panel">
+      {cerrando && (
+        <VentanaRetiroDialog pedido={cerrando} error={cerrandoErr} enviando={cerrandoEnvio}
+          onConfirmar={confirmarCierre} onCancelar={cancelarCierre} />
+      )}
       {/* Contadores de estado */}
       <div className="dep-order-kpis">
         <div className="dep-order-kpi dep-order-kpi--open">
@@ -1124,7 +1178,19 @@ function DepositoOrdersPanel({ pedidosPorDia }) {
                         )}
                       </div>
                     </td>
-                    <td style={{ whiteSpace: "nowrap" }}>{formatFechaAr(o.fecha)}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      {formatFechaAr(o.fecha)}
+                      {(() => {
+                        const c = contadorRetiro(o);
+                        return c && (
+                          <div style={{ fontSize: ".78rem", fontWeight: 600, color: c.color, marginTop: 2 }}
+                            title={c.horario ? `Retiro: ${c.horario}` : undefined}>
+                            {c.texto}
+                            {c.horario && <div style={{ fontWeight: 400, color: "#64748b" }}>Retiro: {c.horario}</div>}
+                          </div>
+                        );
+                      })()}
+                    </td>
                     <td className="deposito-td--numeric" style={{ whiteSpace: "nowrap" }}>
                       {o.total == null ? "—" : money(o.total)}
                     </td>
@@ -1392,6 +1458,7 @@ export default function Deposito() {
   // "pedidos" = trabajo diario; "despachos" = control de lo que ya salió.
   // ("overview" es la vista vieja de stock, que quedó oculta.)
   const [activeView, setActiveView] = useState("pedidos");
+  const [menuAbierto, setMenuAbierto] = useState(false);
 
   const threshold = useMemo(() => {
     const p = parseInt(thresholdInput, 10);
@@ -1561,30 +1628,40 @@ export default function Deposito() {
   if (user && !puedeVer) return <Navigate to="/app" replace />;
 
   return (
-    <section className="admin-panel deposito-page">
-      <div className="dep-topbar">
+    <section className="admin-panel deposito-page deposito-shell">
+      <header className="page-header">
+        <button type="button" className="btn admin-menu-btn" aria-expanded={menuAbierto}
+          aria-controls="menu-deposito" onClick={() => setMenuAbierto((v) => !v)}>
+          ☰ Menú
+        </button>
         <h1 className="deposito-title">Panel de Depósito</h1>
-        <div className="dep-vistas" role="tablist" aria-label="Vista del panel">
-          {[
-            ["pedidos", "Pedidos"],
-            ["preparacion", "Preparación"],
-            ["devoluciones", "Devoluciones"],
-            ["ingresos", "Ingresos"],
-            ["proveedores", "Proveedores"],
-            ["remanentes", "Remanentes"],
-            ["inventario", "Inventario"],
-            ["movimientos", "Movimientos"],
-            ["despachos", "Control de despachos"],
-            ["trazabilidad", "Trazabilidad"],
-            ["papelera", "Papelera"],
-          ].map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={activeView === k}
-              className={`pill${activeView === k ? "" : " pill--ghost"}`}
-              onClick={() => setActiveView(k)}>{l}</button>
-          ))}
-        </div>
-      </div>
+      </header>
 
+      <div className="admin-shell">
+        {/* Mismo menú que el panel admin: agrupado, con íconos. */}
+        <nav id="menu-deposito" className={`admin-side${menuAbierto ? " is-open" : ""}`} aria-label="Secciones del depósito">
+          {DEP_NAV.map((grupo) => (
+            <div className="admin-side-group" key={grupo.title}>
+              <p className="admin-side-title">{grupo.title}</p>
+              <ul>
+                {grupo.items.map(([id, label]) => (
+                  <li key={id}>
+                    <button type="button" className={`admin-side-link ${activeView === id ? "is-active" : ""}`}
+                      aria-current={activeView === id ? "page" : undefined}
+                      onClick={() => { setActiveView(id); setMenuAbierto(false); }}>
+                      <svg className="admin-side-ico" viewBox="0 0 24 24" aria-hidden="true">
+                        {(DEP_ICONS[id] || []).map((d, i) => <path key={i} d={d} />)}
+                      </svg>
+                      <span>{label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        <div className="admin-content">
       {/* Filtros globales de stock: ocultos mientras la vista es Pedidos.
           Se muestran solo si se reactiva la vista "Stock y alertas". */}
       {activeView === "overview" && (
@@ -1956,6 +2033,8 @@ export default function Deposito() {
           <ControlDespachos />
         </div>
       )}
+        </div>
+      </div>
     </section>
   );
 }

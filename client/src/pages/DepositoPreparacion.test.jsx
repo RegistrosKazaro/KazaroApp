@@ -73,10 +73,15 @@ describe("Depósito — preparación vista desde Pedidos", () => {
     await enPreparacion(user);
     const confirmar = vi.spyOn(window, "confirm");
 
+    // Sin preguntar por la preparación; sí se pide el día y horario de retiro.
     await user.click(within(screen.getByText("#0002002").closest("tr")).getByRole("button", { name: "Cerrar pedido" }));
+    await user.click(await screen.findByRole("button", { name: "Marcar listo y avisar" }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
     await user.click(within(screen.getByText("#0002003").closest("tr")).getByRole("button", { name: "Cerrar pedido" }));
+    await user.click(await screen.findByRole("button", { name: "Marcar listo y avisar" }));
 
     expect(confirmar).not.toHaveBeenCalled();
     await waitFor(() => expect(api.put).toHaveBeenCalledTimes(2));
+    expect(api.put.mock.calls[0][1]).toEqual(expect.objectContaining({ retiroDesde: "08:00", retiroHasta: "16:00" }));
   });
 });

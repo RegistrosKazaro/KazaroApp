@@ -37,9 +37,21 @@ ensureTablasCargados(db);
 import * as ingresos from "../ingresos.js"
 import * as inventarios from "../inventarios.js";
 import * as proveedores from "../proveedores.js";
+import * as facturasCompra from "../facturasCompra.js";
+import { ensureVentanaRetiro, leerVentana, diasEntre, hoyAr, textoVentana } from "../ventanaRetiro.js";
+import { diaAr } from "../utils/fechas.js";
 
 inventarios.ensureInventarios(db);
 proveedores.ensureProveedores(db);
+try { ensureVentanaRetiro(db); } catch (e) { console.warn("[deposito] ventana de retiro:", e?.message || e); }
+
+/** Días que el pedido estuvo (o lleva) listo: desde el día de retiro indicado
+ *  (o el del cierre, en los viejos) hasta que se retiró, o hasta hoy. */
+function diasListo(fecha, closedAt, retiroAt) {
+  const inicio = fecha || (closedAt ? diaAr(closedAt) : null);
+  if (!inicio) return null;
+  return diasEntre(inicio, retiroAt ? diaAr(retiroAt) : hoyAr());
+}
 
 const router = Router();
 console.log("[deposito] Router cargado: Modo Seguro (JS JOIN)");
@@ -120,7 +132,7 @@ export function debeRecibirMail({ recibeMail = null, empresaId = null } = {}) {
 }
 // Aviso de "listo para retirar": va ÚNICAMENTE al supervisor que hizo el pedido
 // (además de la notificación in-app). Sin copias a nadie más.
-async function notifyOrderReady(orderId, closedAt) {
+async function notifyOrderReady(orderId, closedAt, ventana = null) {
   try {
     const pedido = getFullOrder(Number(orderId));
     if (!pedido) return;
@@ -165,6 +177,7 @@ async function notifyOrderReady(orderId, closedAt) {
     };
     const fechaPedido = fmtDate(pedido.Fecha);
     const fechaCierre = fmtDate(closedAt);
+    const cuandoRetirar = ventana ? textoVentana(ventana) : null;
 
     const totalStr = pedido.Total != null
       ? new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 }).format(Number(pedido.Total))
@@ -189,6 +202,7 @@ async function notifyOrderReady(orderId, closedAt) {
       ``,
       `Fecha del pedido:   ${fechaPedido}`,
       `Listo para retiro:  ${fechaCierre}`,
+      ...(cuandoRetirar ? [``, `Podés retirarlo desde el ${cuandoRetirar}.`] : []),
       ``,
       `Por favor, acercate al depósito a retirar tus materiales.`,
     ].join("\n");
@@ -218,6 +232,9 @@ async function notifyOrderReady(orderId, closedAt) {
       <p style="margin:0 0 20px;background:#eff6ff;border-left:4px solid #2563eb;padding:12px 16px;border-radius:4px;">
         Tu pedido de insumos ya está <strong>preparado y listo para retirar</strong> en el depósito.
       </p>
+      ${cuandoRetirar ? `<p style="margin:0 0 20px;background:#ecfdf5;border-left:4px solid #059669;padding:12px 16px;border-radius:4px;font-size:15px;">
+        <strong>Cuándo retirarlo:</strong> desde el ${cuandoRetirar}.
+      </p>` : ""}
       <h3 style="font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:#6b7280;margin:0 0 8px;">
         Detalle del pedido
       </h3>
@@ -235,6 +252,7 @@ async function notifyOrderReady(orderId, closedAt) {
       <table style="font-size:13px;color:#6b7280;border-spacing:0;margin-bottom:24px;">
         <tr><td style="padding:2px 0;">Fecha del pedido:</td><td style="padding:2px 0 2px 16px;color:#374151;">${fechaPedido}</td></tr>
         <tr><td style="padding:2px 0;">Listo para retiro:</td><td style="padding:2px 0 2px 16px;color:#374151;">${fechaCierre}</td></tr>
+        ${cuandoRetirar ? `<tr><td style="padding:2px 0;">Retiro:</td><td style="padding:2px 0 2px 16px;color:#374151;">desde el ${cuandoRetirar}</td></tr>` : ""}
       </table>
     </div>
   </div>
@@ -550,6 +568,11 @@ router.get("/orders", mustWarehouse, (req, res) => {
         fecha: getVal(row, ["fecha", "created_at"]),
         closedAt: getVal(row, ["closedat", "closed_at"]),
         retiroAt: getVal(row, ["retiro_at"]),
+        retiroFecha: row.retiro_fecha || null,
+        retiroDesde: row.retiro_hora_desde || null,
+        retiroHasta: row.retiro_hora_hasta || null,
+        diasListo: finalStatus === "closed"
+          ? diasListo(row.retiro_fecha, getVal(row, ["closedat", "closed_at"]), getVal(row, ["retiro_at"])) : null,
         // Con pendientes, el total de la tarjeta es el de lo que se entrega:
         // así las dos tarjetas suman el pedido y no se duplica nada.
         total: pendienteActivo
@@ -612,6 +635,11 @@ router.get("/orders", mustWarehouse, (req, res) => {
         status: estadoPend === "closed" ? "closed" : (estadoPend === "preparing" ? "preparing" : "open"),
         closedAt: row.pendiente_closedat || null,
         retiroAt: row.pendiente_retiro_at || null,
+        retiroFecha: row.pendiente_retiro_fecha || null,
+        retiroDesde: row.pendiente_retiro_hora_desde || null,
+        retiroHasta: row.pendiente_retiro_hora_hasta || null,
+        diasListo: estadoPend === "closed"
+          ? diasListo(row.pendiente_retiro_fecha, row.pendiente_closedat, row.pendiente_retiro_at) : null,
         isClosed: estadoPend === "closed",
       });
     }
@@ -1145,23 +1173,29 @@ router.put("/orders/:id/pendiente/:action", mustWarehouse, (req, res) => {
     }
 
     if (action === "prepare") {
-      db.prepare(`UPDATE Pedidos SET pendiente_status='preparing', pendiente_closedat=NULL WHERE PedidoID=?`).run(id);
+      db.prepare(`UPDATE Pedidos SET pendiente_status='preparing', pendiente_closedat=NULL,
+        pendiente_retiro_fecha=NULL, pendiente_retiro_hora_desde=NULL, pendiente_retiro_hora_hasta=NULL WHERE PedidoID=?`).run(id);
       return res.json({ ok: true, estado: "preparing" });
     }
 
     if (action === "reopen") {
       db.prepare(
-        `UPDATE Pedidos SET pendiente_status='open', pendiente_closedat=NULL, pendiente_retiro_at=NULL WHERE PedidoID=?`
+        `UPDATE Pedidos SET pendiente_status='open', pendiente_closedat=NULL, pendiente_retiro_at=NULL,
+           pendiente_retiro_fecha=NULL, pendiente_retiro_hora_desde=NULL, pendiente_retiro_hora_hasta=NULL WHERE PedidoID=?`
       ).run(id);
       return res.json({ ok: true, estado: "open" });
     }
 
     if (action === "close") {
+      let ventana;
+      try { ventana = leerVentana(req.body); } catch (e) { return res.status(400).json({ error: e.message }); }
       // Queda el movimiento de esta entrega para el control de despachos.
       const entregados = pendientes.map((p) => ({ productId: Number(p.pid), cantidad: Number(p.pend) }));
       const r = registrarEntregaPendientes(id, entregados, { bajarPendiente: false, fecha: ahora });
       if (!r.ok) return res.status(400).json({ error: r.error || "No se pudo registrar la entrega" });
-      db.prepare(`UPDATE Pedidos SET pendiente_status='closed', pendiente_closedat=? WHERE PedidoID=?`).run(ahora, id);
+      db.prepare(`UPDATE Pedidos SET pendiente_status='closed', pendiente_closedat=?,
+        pendiente_retiro_fecha=?, pendiente_retiro_hora_desde=?, pendiente_retiro_hora_hasta=? WHERE PedidoID=?`)
+        .run(ahora, ventana.fecha, ventana.desde, ventana.hasta, id);
       try { anotarYLiberarPicking(req, id); }
       catch (e) { console.warn("[deposito] liberar picking (pendiente):", e?.message || e); }
       return res.json({ ok: true, estado: "closed", entrega: r.entrega });
@@ -1445,7 +1479,10 @@ router.post("/inventarios/:id/cerrar", mustWarehouse, (req, res) =>
    La lógica está en ../proveedores.js. Usa el mismo inventarioResponde. */
 router.get("/proveedores", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => ({
-    rows: proveedores.listar(db, getEmpresaId(req)),
+    rows: (() => {
+      const saldo = facturasCompra.saldos(db, getEmpresaId(req));
+      return proveedores.listar(db, getEmpresaId(req)).map((p) => ({ ...p, saldo: saldo.get(p.id) ?? 0 }));
+    })(),
     condicionesIva: proveedores.CONDICIONES_IVA,
     condicionesIibb: proveedores.CONDICIONES_IIBB,
     provincias: proveedores.PROVINCIAS,
@@ -1454,6 +1491,14 @@ router.post("/proveedores", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => proveedores.crear(db, { empresaId: getEmpresaId(req), datos: req.body, usuario: quien(req) })));
 router.put("/proveedores/:id", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => proveedores.editar(db, { empresaId: getEmpresaId(req), id: req.params.id, datos: req.body, usuario: quien(req) })));
+// Cuenta corriente (parte 3c): facturas, notas de crédito/débito y saldo.
+router.get("/proveedores/:id/cuenta", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => facturasCompra.cuentaCorriente(db, { empresaId: getEmpresaId(req), proveedorId: req.params.id })));
+router.post("/proveedores/:id/notas", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => facturasCompra.cargarNota(db, {
+    empresaId: getEmpresaId(req), proveedorId: req.params.id, tipo: req.body?.tipo, comprobante: req.body?.comprobante,
+    fecha: req.body?.fecha, observaciones: req.body?.observaciones, usuario: quien(req),
+  })));
 
 router.get("/remanentes", mustWarehouse, (req, res) => {
   try {
@@ -2379,18 +2424,25 @@ router.put("/orders/:id/:action", mustWarehouse, async (req, res) => {
     };
 
     let closedAt = null;
+    let ventana = null;
+    const sinVentana = () => { add(["retiro_fecha"], null); add(["retiro_hora_desde"], null); add(["retiro_hora_hasta"], null); };
 
     if (action === "prepare" || action.includes("prepar")) {
       add(["status"], "preparing"); add(["estado"], "preparacion");
       add(["isclosed", "cerrado"], 0); add(["closedat"], null);
+      sinVentana();
     } else if (action === "close") {
+      // Sin día y horario de retiro no se cierra: es lo que va en el mail.
+      try { ventana = leerVentana(req.body); } catch (e) { return res.status(400).json({ error: e.message }); }
       closedAt = ahoraUtcSql();
       add(["status"], "closed"); add(["estado"], "cerrado");
       add(["isclosed", "cerrado"], 1); add(["closedat"], closedAt);
+      add(["retiro_fecha"], ventana.fecha); add(["retiro_hora_desde"], ventana.desde); add(["retiro_hora_hasta"], ventana.hasta);
     } else if (action === "reopen") {
       add(["status"], "open"); add(["estado"], "abierto");
       add(["isclosed", "cerrado"], 0); add(["closedat"], null);
       add(["retiro_at"], null);
+      sinVentana();
     }
 
 
@@ -2460,13 +2512,14 @@ router.put("/orders/:id/:action", mustWarehouse, async (req, res) => {
         if (ped?.EmpleadoID) {
           db.prepare(
             "INSERT INTO notifications (empresa_id, empleado_id, tipo, titulo, cuerpo, link) VALUES (?, ?, 'pedido_listo', ?, ?, ?)"
-          ).run(ped.empresa_id ?? null, ped.EmpleadoID, `Pedido #${String(id).padStart(7,"0")} listo para retiro`, "Tu pedido fue preparado y está listo para retirar.", "/app/supervisor/mis-pedidos");
+          ).run(ped.empresa_id ?? null, ped.EmpleadoID, `Pedido #${String(id).padStart(7,"0")} listo para retiro`,
+            `Tu pedido fue preparado y está listo para retirar desde el ${textoVentana(ventana)}.`, "/app/supervisor/mis-pedidos");
         }
       } catch (e) { console.warn("[notif] close:", e?.message); }
 
       // Además del aviso in-app, mandar el mail SOLO al supervisor del pedido.
       // No bloquea la respuesta (se envía en segundo plano).
-      notifyOrderReady(id, closedAt).catch((e) => console.warn("[deposito] notifyOrderReady:", e?.message || e));
+      notifyOrderReady(id, closedAt, ventana).catch((e) => console.warn("[deposito] notifyOrderReady:", e?.message || e));
     }
     res.json({ ok: true, id });
   } catch (e) {
