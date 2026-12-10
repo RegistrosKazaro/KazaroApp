@@ -124,6 +124,7 @@ export function ensureFacturasCompra(db) {
     CREATE UNIQUE INDEX IF NOT EXISTS ux_comprobante_compra
       ON facturas_compra (empresa_id, proveedor_id, tipo, letra, punto_venta, numero);
   `);
+  ensurePagosProveedor(db);
 }
 
 export const TIPOS = { FC: "Factura", NC: "Nota de crédito", ND: "Nota de débito" };
@@ -159,43 +160,189 @@ const sumarDias = (dia, n) => {
   return d.toISOString().slice(0, 10);
 };
 
+/* ===== Parte 3d: pagos a proveedores (órdenes de pago) =====
+   shortcut: sin retenciones; si el contador confirma que Kazaro o Pazar son
+   agentes de retención, se suman acá (IIBB / Ganancias) con su certificado. */
+export function ensurePagosProveedor(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS pagos_proveedor (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      empresa_id       INTEGER NOT NULL,
+      proveedor_id     INTEGER NOT NULL,
+      numero           INTEGER NOT NULL,
+      fecha            TEXT    NOT NULL,
+      total            REAL    NOT NULL,
+      medios           TEXT    NOT NULL DEFAULT '[]',
+      observaciones    TEXT,
+      usuario          TEXT,
+      created_at       TEXT DEFAULT (datetime('now')),
+      anulado_at       TEXT,
+      anulado_por      TEXT,
+      motivo_anulacion TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_pago_proveedor_numero ON pagos_proveedor (empresa_id, numero);
+    CREATE TABLE IF NOT EXISTS pago_imputaciones (
+      pago_id    INTEGER NOT NULL,
+      factura_id INTEGER NOT NULL,
+      importe    REAL    NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ix_pago_imputaciones_factura ON pago_imputaciones (factura_id);
+  `);
+}
+
+export const MEDIOS_PAGO = { transferencia: "Transferencia", cheque: "Cheque", echeq: "E-cheq", efectivo: "Efectivo" };
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
+const texto = (v, max = 80) => String(v ?? "").trim().slice(0, max);
+export const numeroPago = (n) => `OP ${String(n).padStart(8, "0")}`;
+
+/** Lo ya pagado de cada factura / ND del proveedor, en centavos (sin pagos anulados). */
+function imputadoPorFactura(db, empresaId, proveedorId) {
+  const rows = db.prepare(`
+    SELECT i.factura_id AS id, SUM(ROUND(i.importe * 100)) AS c
+      FROM pago_imputaciones i JOIN pagos_proveedor p ON p.id = i.pago_id
+     WHERE p.empresa_id = ? AND p.proveedor_id = ? AND p.anulado_at IS NULL
+     GROUP BY i.factura_id`).all(Number(empresaId), Number(proveedorId));
+  return new Map(rows.map((r) => [r.id, r.c]));
+}
+
+function validarMedio(m, i) {
+  const medio = String(m?.medio ?? "");
+  const n = `Medio ${i + 1}`;
+  if (!MEDIOS_PAGO[medio]) throw falla(400, `${n}: elegí transferencia, cheque, e-cheq o efectivo.`);
+  const imp = importe(m.importe, n);
+  if (imp <= 0) throw falla(400, `${n}: falta el importe.`);
+  const out = { medio, importe: pesos(imp), banco: texto(m.banco) || null, numero: texto(m.numero, 40) || null, fechaCobro: null };
+  if (medio === "transferencia" && !out.numero) throw falla(400, `${n}: falta el número de operación de la transferencia.`);
+  if (medio === "cheque" || medio === "echeq") {
+    if (!out.numero || !out.banco) throw falla(400, `${n}: el ${MEDIOS_PAGO[medio].toLowerCase()} necesita número y banco.`);
+    const fc = texto(m.fechaCobro, 10);
+    if (!DIA.test(fc)) throw falla(400, `${n}: falta la fecha de cobro del ${MEDIOS_PAGO[medio].toLowerCase()}.`);
+    out.fechaCobro = fc;
+  }
+  return { ...out, cent: imp };
+}
+
+/**
+ * Registra un pago al proveedor. Puede combinar varios medios y se imputa a las
+ * facturas / ND que se elijan; lo que sobra queda "a cuenta" (baja el saldo igual).
+ */
+export function registrarPago(db, { empresaId, proveedorId, fecha, medios, imputaciones, observaciones, usuario }) {
+  const prov = db.prepare(`SELECT id FROM proveedores WHERE id = ? AND empresa_id = ?`).get(Number(proveedorId), Number(empresaId));
+  if (!prov) throw falla(404, "Proveedor no encontrado.");
+  const dia = texto(fecha, 10);
+  if (!DIA.test(dia)) throw falla(400, "Falta la fecha del pago.");
+  if (!Array.isArray(medios) || !medios.length) throw falla(400, "Cargá al menos un medio de pago.");
+  const ms = medios.map(validarMedio);
+  const total = ms.reduce((t, m) => t + m.cent, 0);
+
+  const pagado = imputadoPorFactura(db, empresaId, prov.id);
+  const vistas = new Set();
+  const imps = (Array.isArray(imputaciones) ? imputaciones : []).map((x) => ({ facturaId: Number(x?.facturaId), cent: importe(x?.importe, "Imputación") }))
+    .filter((x) => x.cent > 0);
+  for (const x of imps) {
+    const f = db.prepare(`SELECT tipo, letra, punto_venta, numero, total FROM facturas_compra WHERE id = ? AND empresa_id = ? AND proveedor_id = ?`)
+      .get(x.facturaId, Number(empresaId), prov.id);
+    if (!f || f.tipo === "NC") throw falla(400, "Sólo se pueden pagar facturas y notas de débito de este proveedor.");
+    if (vistas.has(x.facturaId)) throw falla(400, "Elegiste dos veces el mismo comprobante.");
+    vistas.add(x.facturaId);
+    const pendiente = centavos(f.total) - (pagado.get(x.facturaId) ?? 0);
+    if (x.cent > pendiente) {
+      throw falla(400, `De ${numeroComprobante(f.letra, f.punto_venta, f.numero)} quedan $${pesos(pendiente)} por pagar.`);
+    }
+  }
+  if (imps.reduce((t, x) => t + x.cent, 0) > total) throw falla(400, "Lo imputado a comprobantes supera el total del pago.");
+
+  return db.transaction(() => {
+    const numero = Number(db.prepare(`SELECT COALESCE(MAX(numero), 0) + 1 AS n FROM pagos_proveedor WHERE empresa_id = ?`).get(Number(empresaId)).n);
+    const id = Number(db.prepare(
+      `INSERT INTO pagos_proveedor (empresa_id, proveedor_id, numero, fecha, total, medios, observaciones, usuario, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(Number(empresaId), prov.id, numero, dia, pesos(total), JSON.stringify(ms.map(({ cent, ...m }) => m)),
+      texto(observaciones, 500) || null, usuario ?? null, ahoraUtcSql()).lastInsertRowid);
+    const ins = db.prepare(`INSERT INTO pago_imputaciones (pago_id, factura_id, importe) VALUES (?, ?, ?)`);
+    for (const x of imps) ins.run(id, x.facturaId, pesos(x.cent));
+    return { id, numero: numeroPago(numero), total: pesos(total) };
+  })();
+}
+
+/** Anula un pago cargado por error: no se borra, queda con quién, cuándo y por qué. */
+export function anularPago(db, { empresaId, proveedorId, pagoId, motivo, usuario }) {
+  const p = db.prepare(`SELECT id, numero, anulado_at FROM pagos_proveedor WHERE id = ? AND empresa_id = ? AND proveedor_id = ?`)
+    .get(Number(pagoId), Number(empresaId), Number(proveedorId));
+  if (!p) throw falla(404, "Pago no encontrado.");
+  if (p.anulado_at) throw falla(409, "Ese pago ya está anulado.");
+  const m = texto(motivo, 300);
+  if (!m) throw falla(400, "Escribí por qué se anula el pago.");
+  db.prepare(`UPDATE pagos_proveedor SET anulado_at = ?, anulado_por = ?, motivo_anulacion = ? WHERE id = ?`)
+    .run(ahoraUtcSql(), usuario ?? null, m, p.id);
+  return { id: p.id, numero: numeroPago(p.numero) };
+}
+
+const textoMedios = (json) => {
+  try {
+    return JSON.parse(json || "[]").map((m) => [MEDIOS_PAGO[m.medio] ?? m.medio, m.banco, m.numero && `N° ${m.numero}`,
+      m.fechaCobro && `cobro ${m.fechaCobro}`].filter(Boolean).join(" ")).join(" · ");
+  } catch { return ""; }
+};
+
 /**
  * Cuenta corriente con el proveedor: facturas y notas de débito suman deuda,
- * notas de crédito la bajan. Saldo positivo = le debemos.
- * shortcut: todavía sin pagos (parte 3d); el saldo es lo facturado neto de notas.
+ * notas de crédito y pagos la bajan. Saldo positivo = le debemos.
+ * Cada factura / ND dice cuánto le falta pagar; vencida = vence antes de hoy y no está paga.
+ * shortcut: la NC baja el saldo pero no se aplica a una factura puntual; una factura
+ * compensada sólo con NC sigue figurando con pendiente.
  */
 export function cuentaCorriente(db, { empresaId, proveedorId }) {
   const prov = db.prepare(`SELECT id, razon_social AS razonSocial, cuit, condicion_iva AS condicionIva,
       plazo_pago_dias AS plazoPagoDias FROM proveedores WHERE id = ? AND empresa_id = ?`).get(Number(proveedorId), Number(empresaId));
   if (!prov) throw falla(404, "Proveedor no encontrado.");
   const hoy = diaAr(new Date().toISOString());
-  const filas = db.prepare(`
+  const pagado = imputadoPorFactura(db, empresaId, prov.id);
+  const comprobantes = db.prepare(`
     SELECT f.id, f.tipo, f.letra, f.punto_venta, f.numero, f.total, f.observaciones,
            COALESCE(f.fecha, date(f.created_at)) AS fecha,
            (SELECT group_concat(i.numero, ', ') FROM ingresos_mercaderia i WHERE i.factura_id = f.id) AS remitos
       FROM facturas_compra f
-     WHERE f.empresa_id = ? AND f.proveedor_id = ?
-     ORDER BY fecha, f.id`).all(Number(empresaId), prov.id);
+     WHERE f.empresa_id = ? AND f.proveedor_id = ?`).all(Number(empresaId), prov.id)
+    .map((f) => {
+      const resta = f.tipo === "NC";
+      const vencimiento = !resta && prov.plazoPagoDias != null ? sumarDias(f.fecha, prov.plazoPagoDias) : null;
+      const pendiente = resta ? 0 : centavos(f.total) - (pagado.get(f.id) ?? 0);
+      return {
+        orden: 0, cent: (resta ? -1 : 1) * centavos(f.total),
+        id: f.id, tipo: f.tipo, tipoNombre: TIPOS[f.tipo] ?? f.tipo, fecha: f.fecha,
+        numero: numeroComprobante(f.letra, f.punto_venta, f.numero), remitos: f.remitos, observaciones: f.observaciones,
+        debe: resta ? 0 : f.total, haber: resta ? f.total : 0,
+        vencimiento, pendiente: resta ? null : pesos(pendiente), vencido: !!vencimiento && vencimiento < hoy && pendiente > 0,
+      };
+    });
+  const pagos = db.prepare(`
+    SELECT p.id, p.numero, p.fecha, p.total, p.medios, p.observaciones,
+           (SELECT group_concat(f.letra || ' ' || substr('00000' || f.punto_venta, -5) || '-' || substr('00000000' || f.numero, -8), ', ')
+              FROM pago_imputaciones i JOIN facturas_compra f ON f.id = i.factura_id WHERE i.pago_id = p.id) AS aplicado
+      FROM pagos_proveedor p
+     WHERE p.empresa_id = ? AND p.proveedor_id = ? AND p.anulado_at IS NULL`).all(Number(empresaId), prov.id)
+    .map((p) => ({
+      orden: 1, cent: -centavos(p.total),
+      id: p.id, tipo: "OP", tipoNombre: "Orden de pago", fecha: p.fecha, numero: numeroPago(p.numero),
+      medios: textoMedios(p.medios), aplicado: p.aplicado, observaciones: p.observaciones,
+      debe: 0, haber: p.total, vencimiento: null, pendiente: null, vencido: false,
+    }));
   let saldo = 0;   // en centavos
-  const movimientos = filas.map((f) => {
-    const resta = f.tipo === "NC";
-    saldo += (resta ? -1 : 1) * centavos(f.total);
-    const vencimiento = !resta && prov.plazoPagoDias != null ? sumarDias(f.fecha, prov.plazoPagoDias) : null;
-    return {
-      id: f.id, tipo: f.tipo, tipoNombre: TIPOS[f.tipo] ?? f.tipo, fecha: f.fecha,
-      numero: numeroComprobante(f.letra, f.punto_venta, f.numero), remitos: f.remitos, observaciones: f.observaciones,
-      debe: resta ? 0 : f.total, haber: resta ? f.total : 0, saldo: pesos(saldo),
-      vencimiento, vencido: !!vencimiento && vencimiento < hoy,
-    };
-  });
-  return { proveedor: prov, movimientos, saldo: pesos(saldo) };
+  const movimientos = [...comprobantes, ...pagos]
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden || a.id - b.id)
+    .map(({ orden, cent, ...m }) => { saldo += cent; return { ...m, saldo: pesos(saldo) }; });
+  return { proveedor: prov, movimientos, saldo: pesos(saldo), medios: MEDIOS_PAGO };
 }
 
-/** Saldo de cada proveedor de la empresa, para la lista. */
+/** Saldo de cada proveedor de la empresa (comprobantes menos pagos), para la lista. */
 export function saldos(db, empresaId) {
   const rows = db.prepare(`
-    SELECT proveedor_id AS id,
-           SUM(CASE WHEN tipo = 'NC' THEN -ROUND(total * 100) ELSE ROUND(total * 100) END) AS c
-      FROM facturas_compra WHERE empresa_id = ? GROUP BY proveedor_id`).all(Number(empresaId));
+    SELECT id, SUM(c) AS c FROM (
+      SELECT proveedor_id AS id, CASE WHEN tipo = 'NC' THEN -ROUND(total * 100) ELSE ROUND(total * 100) END AS c
+        FROM facturas_compra WHERE empresa_id = ?
+      UNION ALL
+      SELECT proveedor_id, -ROUND(total * 100) FROM pagos_proveedor WHERE empresa_id = ? AND anulado_at IS NULL
+    ) GROUP BY id`).all(Number(empresaId), Number(empresaId));
   return new Map(rows.map((r) => [r.id, pesos(r.c)]));
 }

@@ -58,4 +58,28 @@ describe("Cuenta corriente del proveedor", () => {
       comprobante: { letra: "A", puntoVenta: 1, numero: 8, total: 121 } });
     expect(await screen.findByText(/Nota de crédito A 00001-00000008 cargada/)).toBeTruthy();
   });
+
+  it("registra un pago con transferencia, lo reparte a la factura impaga y marca la vencida", async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: { ...CUENTA, movimientos: [
+      { ...CUENTA.movimientos[0], pendiente: 1210, vencido: true }, CUENTA.movimientos[1]] } });
+    api.post.mockResolvedValue({ data: { id: 4, numero: "OP 00000004", total: 1000 } });
+    render(<CuentaProveedor ficha={FICHA} onVolver={() => {}} />);
+    const tabla = await screen.findByRole("table", { name: "Cuenta corriente" });
+    expect(within(tabla).getByText(/vencida/)).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Registrar pago" }));
+    await user.type(screen.getByLabelText("Importe"), "1000");
+    await user.type(screen.getByLabelText("N° de operación"), "OPE-9");
+    await user.click(screen.getByRole("button", { name: "Repartir desde la más vieja" }));
+    expect(screen.getByLabelText("Importe a A 00001-00000050").value).toBe("1000");
+    await user.click(screen.getByRole("button", { name: "Guardar pago" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    const [url, body] = api.post.mock.calls[0];
+    expect(url).toBe("/deposito/proveedores/3/pagos");
+    expect(body.medios[0]).toMatchObject({ medio: "transferencia", importe: "1000", numero: "OPE-9" });
+    expect(body.imputaciones).toEqual([{ facturaId: 1, importe: "1000" }]);
+    expect(await screen.findByText(/Pago OP 00000004/)).toBeTruthy();
+  });
 });

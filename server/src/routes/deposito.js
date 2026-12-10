@@ -164,17 +164,8 @@ async function notifyOrderReady(orderId, closedAt, ventana = null) {
       getEmployeeDisplayName(empleadoId) || empleado?.username || `Empleado ${empleadoId}`;
     const nro = pad7(pedido.id);
 
-    const fmtDate = (raw) => {
-      if (!raw) return "—";
-      try {
-        return new Date(String(raw).replace(" ", "T") + (String(raw).includes("+") ? "" : "-03:00"))
-          .toLocaleString("es-AR", {
-            timeZone: "America/Argentina/Cordoba",
-            day: "2-digit", month: "2-digit", year: "numeric",
-            hour: "2-digit", minute: "2-digit",
-          });
-      } catch { return String(raw); }
-    };
+    // La base guarda UTC: fmtAr lo pasa a hora de Córdoba.
+    const fmtDate = (raw) => fmtAr(raw) || "—";
     const fechaPedido = fmtDate(pedido.Fecha);
     const fechaCierre = fmtDate(closedAt);
     const cuandoRetirar = ventana ? textoVentana(ventana) : null;
@@ -1498,6 +1489,16 @@ router.post("/proveedores/:id/notas", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => facturasCompra.cargarNota(db, {
     empresaId: getEmpresaId(req), proveedorId: req.params.id, tipo: req.body?.tipo, comprobante: req.body?.comprobante,
     fecha: req.body?.fecha, observaciones: req.body?.observaciones, usuario: quien(req),
+  })));
+// Parte 3d: pagos (órdenes de pago) y su anulación.
+router.post("/proveedores/:id/pagos", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => facturasCompra.registrarPago(db, {
+    empresaId: getEmpresaId(req), proveedorId: req.params.id, fecha: req.body?.fecha, medios: req.body?.medios,
+    imputaciones: req.body?.imputaciones, observaciones: req.body?.observaciones, usuario: quien(req),
+  })));
+router.post("/proveedores/:id/pagos/:pagoId/anular", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => facturasCompra.anularPago(db, {
+    empresaId: getEmpresaId(req), proveedorId: req.params.id, pagoId: req.params.pagoId, motivo: req.body?.motivo, usuario: quien(req),
   })));
 
 router.get("/remanentes", mustWarehouse, (req, res) => {

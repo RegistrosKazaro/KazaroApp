@@ -45,6 +45,8 @@ const REGLAS = [
   [/^POST \/deposito\/proveedores$/, () => "Dio de alta un proveedor"],
   [/^PUT \/deposito\/proveedores\/(\d+)$/, (m) => `Editó el proveedor #${m[1]}`],
   [/^POST \/deposito\/proveedores\/(\d+)\/notas$/, (m) => `Cargó una nota de crédito/débito del proveedor #${m[1]}`],
+  [/^POST \/deposito\/proveedores\/(\d+)\/pagos$/, (m) => `Registró un pago al proveedor #${m[1]}`],
+  [/^POST \/deposito\/proveedores\/(\d+)\/pagos\/(\d+)\/anular$/, (m) => `Anuló el pago #${m[2]} del proveedor #${m[1]}`],
   [/^POST \/deposito\/inventarios\/(\d+)\/cerrar$/, (m) => `Cerró el inventario #${m[1]} y ajustó las diferencias`],
   
   // Insumos

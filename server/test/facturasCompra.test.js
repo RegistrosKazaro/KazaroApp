@@ -144,3 +144,54 @@ test("cuenta corriente: la factura suma, la NC resta, la ND suma; vencimientos y
   assert.equal(fc.saldos(db, 2).get(proveedorId), undefined);
   assert.throws(() => fc.cuentaCorriente(db, { empresaId: 2, proveedorId }), /no encontrado/);
 });
+
+/* ===== Parte 3d: pagos ===== */
+test("pagos: combina medios, se imputa a facturas, marca vencidas y se puede anular", op, async () => {
+  const fc = await import("../src/facturasCompra.js");
+  const { id: proveedorId } = prov.crear(db, { empresaId: 1, datos: { razonSocial: "Pagos Test SA", cuit: "20111111112", condicionIva: RI, plazoPagoDias: "10" } });
+  const nd = (numero, total, fecha) => fc.cargarNota(db, { empresaId: 1, proveedorId, tipo: "ND", fecha, observaciones: "x",
+    comprobante: { letra: "A", puntoVenta: 2, numero, alicuotas: [{ alicuota: 21, neto: total / 1.21 }], total } }).id;
+  const vieja = nd(1, 1210, "2026-01-01");     // vence 11/01: vencida
+  const otra = nd(2, 605, "2026-01-02");
+  const pagar = (extra) => fc.registrarPago(db, { empresaId: 1, proveedorId, fecha: "2026-02-01", usuario: "test", ...extra });
+
+  assert.equal(fc.cuentaCorriente(db, { empresaId: 1, proveedorId }).movimientos[0].vencido, true);
+  // Validaciones de cada medio.
+  assert.throws(() => pagar({ medios: [] }), /al menos un medio/);
+  assert.throws(() => pagar({ medios: [{ medio: "transferencia", importe: 10 }] }), /número de operación/);
+  assert.throws(() => pagar({ medios: [{ medio: "echeq", importe: 10, numero: "1", banco: "Galicia" }] }), /fecha de cobro/);
+  assert.throws(() => pagar({ medios: [{ medio: "trueque", importe: 10 }] }), /elegí/);
+  // No se puede pagar más de lo que falta ni imputar más que el pago.
+  assert.throws(() => pagar({ medios: [{ medio: "efectivo", importe: 2000 }], imputaciones: [{ facturaId: vieja, importe: 1300 }] }), /quedan \$1210/);
+  assert.throws(() => pagar({ medios: [{ medio: "efectivo", importe: 100 }], imputaciones: [{ facturaId: vieja, importe: 200 }] }), /supera el total/);
+
+  // Pago combinado: 1000 transferencia + 300 e-cheq; 1210 a la vieja, 90 a la otra.
+  const p1 = pagar({ medios: [{ medio: "transferencia", importe: 1000, numero: "OPE-55", banco: "Nación" },
+    { medio: "echeq", importe: 300, numero: "778", banco: "Galicia", fechaCobro: "2026-03-01" }],
+  imputaciones: [{ facturaId: vieja, importe: 1210 }, { facturaId: otra, importe: 90 }] });
+  assert.equal(p1.total, 1300);
+  const p2 = pagar({ medios: [{ medio: "efectivo", importe: 15 }] });   // a cuenta
+  assert.equal(Number(p2.numero.slice(3)), Number(p1.numero.slice(3)) + 1, "numeración correlativa");
+
+  let cc = fc.cuentaCorriente(db, { empresaId: 1, proveedorId });
+  const fila = (id, tipo) => cc.movimientos.find((m) => m.id === id && m.tipo === tipo);
+  assert.equal(fila(vieja, "ND").pendiente, 0);
+  assert.equal(fila(vieja, "ND").vencido, false, "pagada: ya no está vencida");
+  assert.equal(fila(otra, "ND").pendiente, 515);
+  assert.match(fila(p1.id, "OP").medios, /Transferencia Nación N° OPE-55 · E-cheq Galicia N° 778 cobro 2026-03-01/);
+  assert.match(fila(p1.id, "OP").aplicado, /A 00002-00000001/);
+  assert.equal(cc.saldo, 1815 - 1315);
+  assert.equal(fc.saldos(db, 1).get(proveedorId), 500);
+
+  // Anular: vuelve la deuda y la factura queda impaga otra vez.
+  assert.throws(() => fc.anularPago(db, { empresaId: 1, proveedorId, pagoId: p1.id, motivo: " " }), /por qué/);
+  assert.throws(() => fc.anularPago(db, { empresaId: 2, proveedorId, pagoId: p1.id, motivo: "x" }), /no encontrado/);
+  fc.anularPago(db, { empresaId: 1, proveedorId, pagoId: p1.id, motivo: "se cargó dos veces", usuario: "test" });
+  assert.throws(() => fc.anularPago(db, { empresaId: 1, proveedorId, pagoId: p1.id, motivo: "x" }), /ya está anulado/);
+  cc = fc.cuentaCorriente(db, { empresaId: 1, proveedorId });
+  assert.equal(cc.saldo, 1800);
+  assert.equal(fila(vieja, "ND").pendiente, 1210);
+  assert.equal(fila(vieja, "ND").vencido, true);
+  // Pazar no paga facturas de la ficha de Kazaro.
+  assert.throws(() => fc.registrarPago(db, { empresaId: 2, proveedorId, fecha: "2026-02-01", medios: [{ medio: "efectivo", importe: 1 }] }), /no encontrado/);
+});
