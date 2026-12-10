@@ -27,6 +27,11 @@ const DETALLE = {
   ],
 };
 
+const PROVEEDORES = [
+  { id: 3, razonSocial: "QUIMICA DEL SUR", cuit: "30-12345678-1", activo: 1 },
+  { id: 4, razonSocial: "DADO DE BAJA SA", cuit: "20-12345678-6", activo: 0 },
+];
+
 const BUSQUEDA = [
   { id: 40, name: "DETERGENTE KAZARO X 5 LTS", code: "100000032", price: 5000, stock: 120 },
 ];
@@ -37,6 +42,7 @@ beforeEach(() => {
   api.get.mockImplementation((url) => {
     if (url === "/deposito/ingresos") return Promise.resolve({ data: { rows: ROWS } });
     if (url === "/deposito/productos") return Promise.resolve({ data: BUSQUEDA });
+    if (url === "/deposito/proveedores") return Promise.resolve({ data: { rows: PROVEEDORES } });
     return Promise.resolve({ data: DETALLE });
   });
   api.post.mockResolvedValue({ data: { ok: true, remitos: 1, lineas: 2, unidades: 60 } });
@@ -225,7 +231,9 @@ describe("Ingreso de mercadería", () => {
     const panel = (await screen.findByText("Cargar un remito que ya controlaste"))
       .closest(".deposito-items-panel");
 
-    await user.type(within(panel).getByLabelText("Proveedor"), "QUIMICA DEL SUR");
+    // Sólo los activos de la ficha.
+    expect(within(panel).queryByRole("option", { name: /DADO DE BAJA/ })).toBeNull();
+    await user.selectOptions(within(panel).getByLabelText("Proveedor"), "3");
     await user.type(within(panel).getByLabelText("N° de remito"), "R-999");
 
     await user.type(within(panel).getByPlaceholderText(/Agregar insumo/), "deterg");
@@ -238,7 +246,7 @@ describe("Ingreso de mercadería", () => {
 
     await waitFor(() => expect(api.post).toHaveBeenCalled());
     expect(api.post.mock.calls[0]).toEqual(["/deposito/ingresos", expect.objectContaining({
-      proveedor: "QUIMICA DEL SUR", numero: "R-999",
+      proveedorId: 3, numero: "R-999",
       items: [{ productoId: 40, cantidad: 50 }],
     })]);
     expect(await screen.findByText(/El stock sube cuando se asocie la factura/)).toBeTruthy();
@@ -251,7 +259,7 @@ describe("Ingreso de mercadería", () => {
     const panel = (await screen.findByText("Cargar un remito que ya controlaste"))
       .closest(".deposito-items-panel");
 
-    await user.type(within(panel).getByLabelText("Proveedor"), "ALGUIEN");
+    await user.selectOptions(await within(panel).findByLabelText("Proveedor"), "3");
     await user.type(within(panel).getByLabelText("N° de remito"), "R-1");
 
     expect(within(panel).getByRole("button", { name: "Cargar remito" }).disabled).toBe(true);
@@ -275,5 +283,52 @@ describe("Ingreso de mercadería", () => {
 
     expect(await screen.findByText(/el stock ya subió/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Asociar factura/ })).toBeNull();
+  });
+
+  /* Remito con ficha de proveedor: la factura va completa y tiene que cerrar. */
+  it("con ficha: pide letra, IVA y total, y no deja asociar si no cierra", async () => {
+    const conFicha = { ...DETALLE, proveedor_id: 3, ficha: {
+      id: 3, razonSocial: "QUIMICA DEL SUR", cuit: "30-12345678-1", condicionIva: 1,
+      condicionNombre: "IVA Responsable Inscripto", letras: ["A", "M"], provincias: ["Córdoba", "Mendoza"] } };
+    api.get.mockImplementation((url) => {
+      if (url === "/deposito/ingresos") return Promise.resolve({ data: { rows: ROWS } });
+      return Promise.resolve({ data: conFicha });
+    });
+    const user = userEvent.setup();
+    const panel = await abrirFactura(user);
+
+    // El campo de número suelto es del flujo viejo.
+    expect(screen.queryByPlaceholderText("A-0001-00001234")).toBeNull();
+    // Sólo las letras que puede hacer un Responsable Inscripto.
+    expect(within(panel).getAllByRole("option").map((o) => o.textContent)).toEqual(expect.arrayContaining(["A", "M"]));
+    expect(within(panel).queryByRole("option", { name: "C" })).toBeNull();
+
+    await user.type(within(panel).getByPlaceholderText("00001"), "3");
+    await user.type(within(panel).getByPlaceholderText("00001234"), "1234");
+    await user.type(within(panel).getByLabelText("Neto 21%"), "1000");
+    await user.click(within(panel).getByRole("button", { name: "+ Percepción" }));
+    await user.selectOptions(within(panel).getByLabelText("Tipo de percepción"), "IIBB");
+    await user.selectOptions(within(panel).getByLabelText("Provincia de la percepción"), "Córdoba");
+    await user.type(within(panel).getByLabelText("Importe de la percepción"), "12.34");
+
+    const boton = within(panel).getByRole("button", { name: /Asociar factura/ });
+    await user.type(within(panel).getByLabelText("Total de la factura"), "1222.35");
+    expect(within(panel).getByText(/no cierra/)).toBeTruthy();
+    expect(boton.disabled).toBe(true);
+
+    await user.clear(within(panel).getByLabelText("Total de la factura"));
+    await user.type(within(panel).getByLabelText("Total de la factura"), "1222.34");
+    expect(within(panel).getByText(/cierra con el total/)).toBeTruthy();
+    await user.click(boton);
+
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    const body = api.post.mock.calls[0][1];
+    expect(body.numeroFactura).toBeUndefined();
+    expect(body.comprobante).toEqual({
+      letra: "A", puntoVenta: 3, numero: 1234,
+      alicuotas: [{ alicuota: 21, neto: 1000, iva: null }],
+      percepciones: [{ tipo: "IIBB", jurisdiccion: "Córdoba", importe: 12.34 }],
+      noGravado: 0, exento: 0, impuestosInternos: 0, total: 1222.34,
+    });
   });
 });

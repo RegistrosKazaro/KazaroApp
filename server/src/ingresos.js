@@ -7,6 +7,8 @@
 
 
 import { db, registrarCambioProducto } from "./db.js";
+import { ensureProveedores, CONDICIONES_IVA, PROVINCIAS } from "./proveedores.js";
+import { ensureFacturasCompra, validarComprobante } from "./facturasCompra.js";
 
 export function ensureIngresosTablas(){
     db.exec(`
@@ -37,6 +39,12 @@ export function ensureIngresosTablas(){
     CREATE INDEX IF NOT EXISTS ix_ingreso_items ON ingreso_items (ingreso_id);
   `
     );
+    // Parte 3b: el remito apunta a la ficha del proveedor y a su factura completa.
+    ensureProveedores(db);
+    ensureFacturasCompra(db);
+    const cols = db.prepare(`PRAGMA table_info(ingresos_mercaderia)`).all().map((c) => c.name);
+    if (!cols.includes("proveedor_id")) db.exec(`ALTER TABLE ingresos_mercaderia ADD COLUMN proveedor_id INTEGER`);
+    if (!cols.includes("factura_id")) db.exec(`ALTER TABLE ingresos_mercaderia ADD COLUMN factura_id INTEGER`);
 }
 
 //Si esto fallara la app tiene que arrancar igual; sin ingresos
@@ -47,7 +55,18 @@ try { ensureIngresosTablas ();} catch (e){
 const limpio = (v) => String(v ?? "").trim().replace(/\s+/g, " ");
 
 // Cargar el remito Ya controlado
-export function crearRemito({ empresaId, proveedor, numero, fecha, observaciones = "", usuario = null, items = []}){    const prov = limpio(proveedor);
+export function crearRemito({ empresaId, proveedorId = null, proveedor, numero, fecha, observaciones = "", usuario = null, items = []}){
+    // Con la ficha (pantalla nueva) el nombre sale de ahí; el texto libre queda
+    // para quien todavía lo mande así (API, tests viejos).
+    let provId = null;
+    if (proveedorId != null && proveedorId !== "") {
+        const f = db.prepare(`SELECT id, razon_social FROM proveedores WHERE id = ? AND empresa_id = ? AND activo = 1`)
+            .get(Number(proveedorId), empresaId);
+        if (!f) throw new Error("Ese proveedor no existe o está inactivo");
+        provId = f.id;
+        proveedor = f.razon_social;
+    }
+    const prov = limpio(proveedor);
     const num = limpio(numero);
     if (!prov) throw new Error ("Falta el proveedor");
     if (!num) throw new Error("Falta el numero del remito");
@@ -69,9 +88,9 @@ export function crearRemito({ empresaId, proveedor, numero, fecha, observaciones
     try {
         return db.transaction(() => {
             const id = Number(db.prepare(
-               `INSERT INTO ingresos_mercaderia (empresa_id, proveedor, numero, fecha, observaciones, usuario)
-         VALUES (?, ?, ?, ?, ?, ?)` 
-            ).run(empresaId, prov, num, cuando, limpio(observaciones),usuario).lastInsertRowid);
+               `INSERT INTO ingresos_mercaderia (empresa_id, proveedor, proveedor_id, numero, fecha, observaciones, usuario)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+            ).run(empresaId, prov, provId, num, cuando, limpio(observaciones),usuario).lastInsertRowid);
             
             const ins = db.prepare(
                 `INSERT INTO ingreso_items (ingreso_id, producto_id, cantidad) VALUES (?, ?, ?)`
@@ -100,17 +119,15 @@ export function crearRemito({ empresaId, proveedor, numero, fecha, observaciones
  *   diferencia la tiene que resolver una persona, no taparla el sistema.
  */
 
-export function asociarFactura({ empresaId, ingresoIds, ingresoId, numeroFactura, fechaFactura, usuario = null, lineas = [] }) {
-  const num = limpio(numeroFactura);
-  if (!num) throw new Error("Falta el número de factura");
-
+export function asociarFactura({ empresaId, ingresoIds, ingresoId, numeroFactura, fechaFactura, usuario = null, lineas = [], comprobante = null }) {
+  if (!comprobante && !limpio(numeroFactura)) throw new Error("Falta el número de factura");
   const pedidos = Array.isArray(ingresoIds) ? ingresoIds : [ingresoIds ?? ingresoId];
   const ids = [...new Set(pedidos.map(Number))].filter(Number.isFinite);
   if (!ids.length) throw new Error("No hay remitos para conciliar");
 
   const remitos = ids.map((id) => {
     const r = db.prepare(
-      `SELECT id, estado, proveedor, numero FROM ingresos_mercaderia WHERE id = ? AND empresa_id = ?`
+      `SELECT id, estado, proveedor, proveedor_id, numero FROM ingresos_mercaderia WHERE id = ? AND empresa_id = ?`
     ).get(id, empresaId);
     if (!r) throw new Error("Ese remito no existe");
     if (r.estado === "facturado") throw new Error(`El remito ${r.numero} ya tiene factura: el stock ya subió`);
@@ -119,9 +136,22 @@ export function asociarFactura({ empresaId, ingresoIds, ingresoId, numeroFactura
 
   // Una factura la emite un proveedor. Mezclar dos es un error de carga, y
   // taparlo dejaría mercadería cargada contra quien no corresponde.
-  if (new Set(remitos.map((r) => r.proveedor.toUpperCase())).size > 1) {
+  const quien = (r) => (r.proveedor_id ? `id:${r.proveedor_id}` : `tx:${r.proveedor.toUpperCase()}`);
+  if (new Set(remitos.map(quien)).size > 1) {
     throw new Error("Esos remitos son de proveedores distintos: una factura es de un solo proveedor");
   }
+
+  // Con ficha de proveedor la factura va completa (letra, IVA, percepciones) y
+  // tiene que cerrar; los remitos viejos de texto libre siguen con el número solo.
+  const provId = remitos[0].proveedor_id;
+  let factura = null;
+  if (provId) {
+    const ficha = db.prepare(`SELECT condicion_iva FROM proveedores WHERE id = ? AND empresa_id = ?`).get(provId, empresaId);
+    if (!ficha) throw new Error("El proveedor del remito ya no existe");
+    factura = validarComprobante(comprobante ?? {}, ficha.condicion_iva);
+  }
+  const num = factura ? factura.numero_completo : limpio(numeroFactura);
+  if (!num) throw new Error("Falta el número de factura");
 
   const huecos = ids.map(() => "?").join(",");
   const delRemito = db.prepare(
@@ -150,7 +180,18 @@ export function asociarFactura({ empresaId, ingresoIds, ingresoId, numeroFactura
     throw e;
   }
 
-  return db.transaction(() => {
+  const fecha = limpio(fechaFactura) || null;
+  try { return db.transaction(() => {
+    let facturaId = null;
+    if (factura) {
+      facturaId = Number(db.prepare(
+        `INSERT INTO facturas_compra (empresa_id, proveedor_id, letra, punto_venta, numero, fecha, alicuotas, percepciones,
+           no_gravado, exento, impuestos_internos, total, usuario)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(empresaId, provId, factura.letra, factura.punto_venta, factura.numero, fecha,
+        JSON.stringify(factura.alicuotas), JSON.stringify(factura.percepciones),
+        factura.no_gravado, factura.exento, factura.impuestos_internos, factura.total, usuario).lastInsertRowid);
+    }
     const upItem = db.prepare(`UPDATE ingreso_items SET precio_unitario = ? WHERE id = ?`);
     const upStock = db.prepare(
       `UPDATE Productos SET Stock = COALESCE(Stock,0) + ? WHERE ProductID = ? AND empresa_id = ?`
@@ -165,18 +206,22 @@ export function asociarFactura({ empresaId, ingresoIds, ingresoId, numeroFactura
     }
     db.prepare(
       `UPDATE ingresos_mercaderia
-          SET estado = 'facturado', factura_numero = ?, factura_fecha = ?,
+          SET estado = 'facturado', factura_numero = ?, factura_fecha = ?, factura_id = ?,
               facturado_at = datetime('now'), facturado_por = ?
         WHERE id IN (${huecos})`
-    ).run(num, limpio(fechaFactura) || null, usuario, ...ids);
+    ).run(num, fecha, facturaId, usuario, ...ids);
 
     return {
       ingresoIds: ids,
       remitos: ids.length,
       lineas: aplicar.length,
       unidades: aplicar.reduce((a, l) => a + Number(l.cantidad), 0),
+      facturaId,
     };
-  })();
+  })(); } catch (e) {
+    if (String(e?.message || "").includes("UNIQUE")) throw new Error(`La factura ${num} de este proveedor ya está cargada`);
+    throw e;
+  }
 }
 
 export function listarIngresos({ empresaId, estado = null, limite = 100}){
@@ -207,6 +252,20 @@ export function detalleIngreso({ empresaId, ingresoId}){
      WHERE t.ingreso_id = ?
      ORDER BY p.ProductName COLLATE NOCASE
   `).all(ing.id);
+  // Lo que la pantalla necesita para cargar la factura: qué letras corresponden.
+  ing.ficha = ing.proveedor_id ? db.prepare(
+    `SELECT id, razon_social AS razonSocial, cuit, condicion_iva AS condicionIva FROM proveedores WHERE id = ?`
+  ).get(ing.proveedor_id) ?? null : null;
+  if (ing.ficha) {
+    const c = CONDICIONES_IVA.find((x) => x.codigo === ing.ficha.condicionIva);
+    ing.ficha.condicionNombre = c?.nombre ?? "";
+    ing.ficha.letras = c?.letras.length ? c.letras : ["A", "M", "B", "C", "E"];
+    ing.ficha.provincias = PROVINCIAS;
+  }
+  if (ing.factura_id) {
+    const f = db.prepare(`SELECT * FROM facturas_compra WHERE id = ?`).get(ing.factura_id);
+    if (f) ing.factura = { ...f, alicuotas: JSON.parse(f.alicuotas), percepciones: JSON.parse(f.percepciones) };
+  }
   return ing;
 }
 
