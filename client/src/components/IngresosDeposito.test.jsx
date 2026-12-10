@@ -252,6 +252,30 @@ describe("Ingreso de mercadería", () => {
     expect(await screen.findByText(/El stock sube cuando se asocie la factura/)).toBeTruthy();
   });
 
+  it("con orden de compra: completa lo que falta recibir y manda la orden con el remito", async () => {
+    const user = userEvent.setup();
+    const ORDEN = { id: 5, numero: "OC 00000005", fecha: "2026-12-10", entrega: "parcial", items: [
+      { productoId: 40, nombre: "DETERGENTE KAZARO X 5 LTS", codigo: "100000032", cantidad: 100, recibido: 60, pendiente: 40 },
+      { productoId: 50, nombre: "JARRA MEDIDORA 1 LTS", codigo: "01481", cantidad: 5, recibido: 5, pendiente: 0 },
+    ] };
+    const base = api.get.getMockImplementation();
+    api.get.mockImplementation((url, cfg) => url === "/deposito/ordenes-compra"
+      ? Promise.resolve({ data: { rows: [ORDEN] } }) : base(url, cfg));
+    render(<IngresosDeposito />);
+    await user.click(await screen.findByRole("button", { name: "Cargar remito" }));
+    const panel = (await screen.findByText("Cargar un remito que ya controlaste")).closest(".deposito-items-panel");
+    await user.selectOptions(within(panel).getByLabelText("Proveedor"), "3");
+    await user.selectOptions(await within(panel).findByLabelText("Orden de compra"), "5");
+    await user.type(within(panel).getByLabelText("N° de remito"), "R-1000");
+
+    // Sólo lo que falta (la jarra ya llegó completa) y sin buscador de insumos.
+    expect(within(panel).getAllByRole("spinbutton").map((x) => x.value)).toEqual(["40"]);
+    expect(within(panel).queryByPlaceholderText(/Agregar insumo/)).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Cargar remito" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).toMatchObject({ ordenCompraId: 5, items: [{ productoId: 40, cantidad: 40 }] });
+  });
+
   it("no deja cargar un remito sin insumos", async () => {
     const user = userEvent.setup();
     render(<IngresosDeposito />);

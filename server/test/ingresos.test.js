@@ -534,3 +534,16 @@ test("las 4 rutas estan montadas y pasan por el guarda del deposito", async () =
         assert.ok(capa.route.stack.length >= 3,`${metodo.toUpperCase()} ${ruta} sin el guardia`);
     }
 });
+
+test("la ruta de carga no deja que el body elija otra empresa", async () => {
+  if (sinBase()) return;
+  const p = insumo(100);   // insumo de Kazaro (empresa 1)
+  const numero = unico();
+  const res = await llamarRuta("/ingresos", "post", { body: {
+    empresaId: 2, usuario: "otro", proveedor: "INTENTO", numero, items: [{ productoId: p, cantidad: 1 }],
+  } });
+  assert.equal(res.statusCode, 200);
+  const r = db.prepare(`SELECT empresa_id, usuario FROM ingresos_mercaderia WHERE id = ?`).get(res.body.id);
+  assert.equal(r.empresa_id, 1, "queda en la empresa de la sesión, no en la del body");
+  assert.notEqual(r.usuario, "otro");
+});

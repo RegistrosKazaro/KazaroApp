@@ -9,6 +9,7 @@
 import { db, registrarCambioProducto } from "./db.js";
 import { ensureProveedores, CONDICIONES_IVA, PROVINCIAS } from "./proveedores.js";
 import { ensureFacturasCompra, validarComprobante } from "./facturasCompra.js";
+import { ensureOrdenesCompra, validarRemitoContraOrden, numeroOrden } from "./ordenesCompra.js";
 
 export function ensureIngresosTablas(){
     db.exec(`
@@ -45,6 +46,8 @@ export function ensureIngresosTablas(){
     const cols = db.prepare(`PRAGMA table_info(ingresos_mercaderia)`).all().map((c) => c.name);
     if (!cols.includes("proveedor_id")) db.exec(`ALTER TABLE ingresos_mercaderia ADD COLUMN proveedor_id INTEGER`);
     if (!cols.includes("factura_id")) db.exec(`ALTER TABLE ingresos_mercaderia ADD COLUMN factura_id INTEGER`);
+    // Parte 4: el remito puede venir de una orden de compra.
+    ensureOrdenesCompra(db);
 }
 
 //Si esto fallara la app tiene que arrancar igual; sin ingresos
@@ -55,7 +58,7 @@ try { ensureIngresosTablas ();} catch (e){
 const limpio = (v) => String(v ?? "").trim().replace(/\s+/g, " ");
 
 // Cargar el remito Ya controlado
-export function crearRemito({ empresaId, proveedorId = null, proveedor, numero, fecha, observaciones = "", usuario = null, items = []}){
+export function crearRemito({ empresaId, proveedorId = null, proveedor, numero, fecha, observaciones = "", usuario = null, items = [], ordenCompraId = null }){
     // Con la ficha (pantalla nueva) el nombre sale de ahí; el texto libre queda
     // para quien todavía lo mande así (API, tests viejos).
     let provId = null;
@@ -82,15 +85,18 @@ export function crearRemito({ empresaId, proveedorId = null, proveedor, numero, 
         if(!p) throw new Error(`El insumo ${productoId} no existe en esta empresa`);
         return { productoId, cantidad}
     });
+
+    const ordenId = ordenCompraId == null || ordenCompraId === "" ? null
+        : validarRemitoContraOrden(db, { empresaId, ordenId: ordenCompraId, proveedorId: provId, productoIds: lineas.map((l) => l.productoId) });
     
     const cuando = limpio(fecha) || new Date().toISOString().slice(0, 10);
 
     try {
         return db.transaction(() => {
             const id = Number(db.prepare(
-               `INSERT INTO ingresos_mercaderia (empresa_id, proveedor, proveedor_id, numero, fecha, observaciones, usuario)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-            ).run(empresaId, prov, provId, num, cuando, limpio(observaciones),usuario).lastInsertRowid);
+               `INSERT INTO ingresos_mercaderia (empresa_id, proveedor, proveedor_id, numero, fecha, observaciones, usuario, orden_compra_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+            ).run(empresaId, prov, provId, num, cuando, limpio(observaciones),usuario, ordenId).lastInsertRowid);
             
             const ins = db.prepare(
                 `INSERT INTO ingreso_items (ingreso_id, producto_id, cantidad) VALUES (?, ?, ?)`
@@ -228,6 +234,7 @@ export function listarIngresos({ empresaId, estado = null, limite = 100}){
     const where = estado ? `AND i.estado = @estado` : "";
   return db.prepare(`
     SELECT i.id, i.proveedor, i.numero, i.fecha, i.estado, i.observaciones,
+           (SELECT o.numero FROM ordenes_compra o WHERE o.id = i.orden_compra_id) AS ordenNumero,
            i.factura_numero AS facturaNumero, i.facturado_at AS facturadoAt,
            COUNT(t.id) AS lineas, SUM(t.cantidad) AS unidades
       FROM ingresos_mercaderia i
@@ -236,7 +243,8 @@ export function listarIngresos({ empresaId, estado = null, limite = 100}){
      GROUP BY i.id
      ORDER BY i.fecha DESC, i.id DESC
      LIMIT @limite
-  `). all({empresaId, estado, limite: Number(limite) || 100 });
+  `). all({empresaId, estado, limite: Number(limite) || 100 })
+    .map(({ ordenNumero, ...r }) => ({ ...r, orden: ordenNumero ? numeroOrden(ordenNumero) : null }));
 }
 
 export function detalleIngreso({ empresaId, ingresoId}){
@@ -261,6 +269,10 @@ export function detalleIngreso({ empresaId, ingresoId}){
     ing.ficha.condicionNombre = c?.nombre ?? "";
     ing.ficha.letras = c?.letras.length ? c.letras : ["A", "M", "B", "C", "E"];
     ing.ficha.provincias = PROVINCIAS;
+  }
+  if (ing.orden_compra_id) {
+    const o = db.prepare(`SELECT numero FROM ordenes_compra WHERE id = ?`).get(ing.orden_compra_id);
+    ing.orden = o ? numeroOrden(o.numero) : null;
   }
   if (ing.factura_id) {
     const f = db.prepare(`SELECT * FROM facturas_compra WHERE id = ?`).get(ing.factura_id);

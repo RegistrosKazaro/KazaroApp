@@ -38,6 +38,7 @@ import * as ingresos from "../ingresos.js"
 import * as inventarios from "../inventarios.js";
 import * as proveedores from "../proveedores.js";
 import * as facturasCompra from "../facturasCompra.js";
+import * as ordenesCompra from "../ordenesCompra.js";
 import { ensureVentanaRetiro, leerVentana, diasEntre, hoyAr, textoVentana } from "../ventanaRetiro.js";
 import { diaAr } from "../utils/fechas.js";
 
@@ -1490,6 +1491,20 @@ router.post("/proveedores/:id/notas", mustWarehouse, (req, res) =>
     empresaId: getEmpresaId(req), proveedorId: req.params.id, tipo: req.body?.tipo, comprobante: req.body?.comprobante,
     fecha: req.body?.fecha, observaciones: req.body?.observaciones, usuario: quien(req),
   })));
+// Parte 4: órdenes de compra.
+router.get("/ordenes-compra", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => ({ rows: ordenesCompra.listarOrdenes(db, {
+    empresaId: getEmpresaId(req), estado: req.query?.estado || null, proveedorId: req.query?.proveedorId || null }) })));
+router.get("/ordenes-compra/:id", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => ordenesCompra.detalleOrden(db, { empresaId: getEmpresaId(req), ordenId: req.params.id })));
+router.post("/ordenes-compra", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => ordenesCompra.crearOrden(db, {
+    empresaId: getEmpresaId(req), proveedorId: req.body?.proveedorId, fecha: req.body?.fecha, entregaEstimada: req.body?.entregaEstimada,
+    observaciones: req.body?.observaciones, items: req.body?.items, usuario: quien(req) })));
+router.post("/ordenes-compra/:id/:accion", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => ordenesCompra.terminarOrden(db, {
+    empresaId: getEmpresaId(req), ordenId: req.params.id, accion: req.params.accion, motivo: req.body?.motivo, usuario: quien(req) })));
+
 // Parte 3e: libro IVA compras del mes.
 router.get("/libro-iva-compras", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => facturasCompra.libroIvaCompras(db, { empresaId: getEmpresaId(req), periodo: req.query?.periodo })));
@@ -2662,9 +2677,10 @@ router.get("/ingresos/:id", mustWarehouse, (req, res) =>{
 });
 
 router.post("/ingresos", mustWarehouse, (req, res) => {  try{
+    // El body va primero: no puede pisar la empresa ni el usuario de la sesión.
     const id = ingresos.crearRemito({
-      empresaId: getEmpresaId(req),
-      usuario: req.user?.username || req.user?.email || null, ...req.body,
+      ...req.body, empresaId: getEmpresaId(req),
+      usuario: req.user?.username || req.user?.email || null,
     });
     res.json({ok: true, id});
   } catch (e){
@@ -2674,8 +2690,8 @@ router.post("/ingresos", mustWarehouse, (req, res) => {  try{
 
 router.post("/ingresos/:id/factura", mustWarehouse, (req, res) => {  try {
     const r = ingresos.asociarFactura({
-      empresaId: getEmpresaId(req),      ingresoId: req.params.id,
-      usuario: req.user?.username || req.user?.email || null, ...req.body,
+      ...req.body, empresaId: getEmpresaId(req), ingresoId: req.params.id,
+      usuario: req.user?.username || req.user?.email || null,
     });
     res.json({ok: true, ...r});
   } catch (e){

@@ -9,9 +9,9 @@
 // línea difiere: esa diferencia la resuelve una persona.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import useDebounced from "../hooks/useDebounced";
 import { formatMoney, formatNumber } from "../utils/format";
 import DatosComprobante from "./DatosComprobante";
+import BuscadorInsumos from "./BuscadorInsumos";
 import { cent, comprobanteParaEnviar, comprobanteVacio, sumaComprobante } from "../utils/comprobanteCompra";
 
 const hoy = () => new Date().toISOString().slice(0, 10);
@@ -27,10 +27,8 @@ function FormRemito({ onListo, onCancelar }) {
   const [items, setItems] = useState([]);
   const [guardando, setGuardando] = useState(false);
   const [err, setErr] = useState("");
-
-  const [q, setQ] = useState("");
-  const [resultados, setResultados] = useState([]);
-  const qDeb = useDebounced(q, 200);
+  const [ordenes, setOrdenes] = useState([]);
+  const [ordenId, setOrdenId] = useState("");
 
   // El proveedor sale de la ficha: así la factura se controla contra su condición de IVA.
   useEffect(() => {
@@ -39,22 +37,33 @@ function FormRemito({ onListo, onCancelar }) {
       .catch((e) => setErr(errorDe(e)));
   }, []);
 
+  // Órdenes de compra abiertas del proveedor elegido (parte 4).
   useEffect(() => {
+    setOrdenes([]); setOrdenId("");
+    if (!proveedorId) return;
     let vivo = true;
-    const termino = qDeb.trim();
-    if (termino.length < 2) { setResultados([]); return; }
-    api.get("/deposito/productos", { params: { q: termino } })
-      .then(({ data }) => { if (vivo) setResultados(Array.isArray(data) ? data.slice(0, 8) : []); })
-      .catch(() => { if (vivo) setResultados([]); });
+    api.get("/deposito/ordenes-compra", { params: { estado: "abierta", proveedorId } })
+      .then(({ data }) => { if (vivo) setOrdenes(data?.rows ?? []); })
+      .catch(() => { if (vivo) setOrdenes([]); });
     return () => { vivo = false; };
-  }, [qDeb]);
+  }, [proveedorId]);
+
+  // Elegir la orden completa los insumos con lo que falta recibir; se corrige con lo contado.
+  const elegirOrden = (id) => {
+    setOrdenId(id);
+    const o = ordenes.find((x) => String(x.id) === String(id));
+    if (!o) return;
+    setItems(o.items.filter((it) => it.pendiente > 0).map((it) => ({
+      productoId: it.productoId, nombre: it.nombre, codigo: it.codigo ?? "", stock: null, pedido: it.pendiente, cantidad: it.pendiente,
+    })));
+  };
+  const orden = ordenes.find((x) => String(x.id) === String(ordenId));
 
   const agregar = (p) => {
     const pid = Number(p.id);
     setItems((prev) => prev.some((it) => it.productoId === pid)
       ? prev.map((it) => it.productoId === pid ? { ...it, cantidad: Number(it.cantidad) + 1 } : it)
       : [...prev, { productoId: pid, nombre: p.name ?? "", codigo: p.code ?? "", stock: Number(p.stock ?? 0), cantidad: 1 }]);
-    setQ(""); setResultados([]);
   };
 
   const puedeGuardar = proveedorId && numero.trim() && items.length > 0
@@ -65,6 +74,7 @@ function FormRemito({ onListo, onCancelar }) {
     try {
       await api.post("/deposito/ingresos", {
         proveedorId: Number(proveedorId), numero: numero.trim(), fecha, observaciones: observaciones.trim(),
+        ordenCompraId: ordenId ? Number(ordenId) : null,
         items: items.map((it) => ({ productoId: it.productoId, cantidad: Math.trunc(Number(it.cantidad)) })),
       });
       onListo(`Remito ${numero.trim()} cargado. El stock sube cuando se asocie la factura.`);
@@ -88,6 +98,16 @@ function FormRemito({ onListo, onCancelar }) {
             {proveedores.map((p) => <option key={p.id} value={p.id}>{p.razonSocial} · {p.cuit}</option>)}
           </select>
         </label>
+        {ordenes.length > 0 && (
+          <label className="deposito-field" style={{ flex: "1 1 220px" }}>
+            <span>Orden de compra</span>
+            <select className="deposito-search" value={ordenId} style={{ maxWidth: "none", width: "100%" }}
+              onChange={(e) => elegirOrden(e.target.value)}>
+              <option value="">Sin orden de compra</option>
+              {ordenes.map((o) => <option key={o.id} value={o.id}>{o.numero} · {o.fecha}{o.entrega === "parcial" ? " · llegó una parte" : ""}</option>)}
+            </select>
+          </label>
+        )}
         <label className="deposito-field" style={{ flex: "0 1 160px" }}>
           <span>N° de remito</span>
           <input className="deposito-search" value={numero} style={{ maxWidth: "none", width: "100%" }}
@@ -113,7 +133,7 @@ function FormRemito({ onListo, onCancelar }) {
             <th scope="col" className="numeric" style={{ width: 110 }} title="Lo que contaste que llegó">
               Llegó
             </th>
-            <th scope="col" className="numeric" style={{ width: 90 }}>Stock hoy</th>
+            <th scope="col" className="numeric" style={{ width: 90 }}>{orden ? "Faltaba" : "Stock hoy"}</th>
             <th scope="col" style={{ width: 40 }}></th>
           </tr>
         </thead>
@@ -127,7 +147,7 @@ function FormRemito({ onListo, onCancelar }) {
                   onChange={(e) => setItems((prev) => prev.map((x) =>
                     x.productoId === it.productoId ? { ...x, cantidad: e.target.value } : x))} />
               </td>
-              <td className="numeric">{formatNumber(it.stock)}</td>
+              <td className="numeric">{orden ? formatNumber(it.pedido ?? 0) : formatNumber(it.stock ?? 0)}</td>
               <td style={{ textAlign: "center" }}>
                 <button type="button" className="pill pill--ghost" title="Quitar"
                   style={{ padding: "2px 8px", color: "#b91c1c" }}
@@ -136,35 +156,15 @@ function FormRemito({ onListo, onCancelar }) {
             </tr>
           ))}
           {!items.length && (
-            <tr><td colSpan={5} style={{ color: "#6b7280" }}>Buscá abajo los insumos que llegaron.</td></tr>
+            <tr><td colSpan={5} style={{ color: "#6b7280" }}>{orden ? "A esta orden no le falta nada." : "Buscá abajo los insumos que llegaron."}</td></tr>
           )}
         </tbody>
       </table>
 
-      <div style={{ position: "relative", marginTop: 10, maxWidth: 520 }}>
-        <input type="search" className="deposito-search" style={{ width: "100%" }} autoComplete="off"
-          placeholder="Agregar insumo: buscar por nombre o código…"
-          value={q} onChange={(e) => setQ(e.target.value)} />
-        {resultados.length > 0 && (
-          <div style={{ position: "absolute", zIndex: 20, left: 0, right: 0, background: "#fff",
-            border: "1px solid #d1d5db", borderRadius: 8, marginTop: 2, maxHeight: 280, overflowY: "auto",
-            boxShadow: "0 8px 24px rgba(15,23,42,.12)" }}>
-            {resultados.map((p) => (
-              <button key={p.id} type="button" onClick={() => agregar(p)}
-                style={{ display: "flex", gap: 10, width: "100%", border: 0, background: "#fff",
-                  padding: "8px 12px", cursor: "pointer", textAlign: "left", borderBottom: "1px solid #f1f5f9" }}>
-                <span style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: ".75rem", color: "#4b5563", minWidth: 74 }}>
-                  {p.code || "—"}
-                </span>
-                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {p.name}
-                </span>
-                <span style={{ fontSize: ".8rem", color: "#6b7280" }}>stock {formatNumber(p.stock ?? 0)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      {/* Con orden, sólo lo que pide la orden: lo de afuera va en otro remito. */}
+      {orden
+        ? <div className="deposito-footnote" style={{ marginTop: 8 }}>Corregí las cantidades con lo que contaste. Lo que no está en {orden.numero} va en otro remito sin orden.</div>
+        : <BuscadorInsumos onElegir={agregar} />}
 
       <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
         <span style={{ marginRight: "auto", fontSize: ".85rem", color: "#6b7280" }}>
@@ -518,7 +518,10 @@ export default function IngresosDeposito() {
               return (
                 <tr key={r.id} className={`deposito-row${puestoEnPantalla ? " deposito-row--expanded" : ""}`}>
                   <td>{r.proveedor}</td>
-                  <td><span className="deposito-code">{r.numero}</span></td>
+                  <td>
+                    <span className="deposito-code">{r.numero}</span>
+                    {r.orden && <div style={{ fontSize: ".75rem", color: "#475569" }}>{r.orden}</div>}
+                  </td>
                   {/* La fecha se guardó como texto YYYY-MM-DD: se muestra tal cual,
                       sin pasar por Date, que la correría por zona horaria. */}
                   <td>{r.fecha}</td>
