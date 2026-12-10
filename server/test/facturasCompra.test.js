@@ -195,3 +195,32 @@ test("pagos: combina medios, se imputa a facturas, marca vencidas y se puede anu
   // Pazar no paga facturas de la ficha de Kazaro.
   assert.throws(() => fc.registrarPago(db, { empresaId: 2, proveedorId, fecha: "2026-02-01", medios: [{ medio: "efectivo", importe: 1 }] }), /no encontrado/);
 });
+
+/* ===== Parte 3e: libro IVA compras ===== */
+test("libro IVA compras: códigos ARCA, NC en negativo, totales por alícuota y sólo el mes y la empresa", op, async () => {
+  const fc = await import("../src/facturasCompra.js");
+  const { id: proveedorId } = prov.crear(db, { empresaId: 1, datos: { razonSocial: "Libro Test SA", cuit: "20222222223", condicionIva: RI } });
+  const nota = (tipo, numero, fecha, comprobante) => fc.cargarNota(db, { empresaId: 1, proveedorId, tipo, fecha, observaciones: "x",
+    comprobante: { letra: "A", puntoVenta: 9, numero, ...comprobante } });
+  nota("ND", 1, "2031-03-05", { alicuotas: [{ alicuota: 21, neto: 1000 }, { alicuota: 10.5, neto: 200 }],
+    percepciones: [{ tipo: "IVA", importe: 30 }, { tipo: "IIBB", jurisdiccion: "Córdoba", importe: 15 }], exento: 5, total: 1481 });
+  nota("NC", 1, "2031-03-20", { alicuotas: [{ alicuota: 21, neto: 100 }], total: 121 });
+  nota("ND", 2, "2031-04-01", { alicuotas: [{ alicuota: 21, neto: 100 }], total: 121 });   // otro mes
+
+  const l = fc.libroIvaCompras(db, { empresaId: 1, periodo: "2031-03" });
+  const mias = l.filas.filter((f) => f.razonSocial === "Libro Test SA");
+  assert.equal(mias.length, 2);
+  assert.deepEqual(mias.map((f) => [f.tipo, f.codigoArca, f.total]), [["ND", 2, 1481], ["NC", 3, -121]]);
+  assert.equal(mias[0].ivas[10.5], 21);
+  assert.equal(mias[0].percIva, 30);
+  assert.equal(mias[0].jurisdiccionesIibb, "Córdoba");
+  assert.equal(mias[1].ivas[21], -21);
+  const r21 = l.resumen.find((x) => x.alicuota === 21);
+  assert.ok(r21.iva >= 189, "21%: 210 de la ND menos 21 de la NC");
+  assert.deepEqual(l.alicuotas.slice(0, 2), [21, 10.5]);
+  // Los totales cierran: neto + IVA + el resto = total.
+  const t = l.totales;
+  assert.equal(Math.round((t.neto + t.iva + t.noGravado + t.exento + t.percIva + t.percIibb + t.internos) * 100), Math.round(t.total * 100));
+  assert.equal(fc.libroIvaCompras(db, { empresaId: 2, periodo: "2031-03" }).filas.length, 0, "Pazar no ve lo de Kazaro");
+  assert.throws(() => fc.libroIvaCompras(db, { empresaId: 1, periodo: "2031-13" }), /mes/);
+});

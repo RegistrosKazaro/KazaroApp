@@ -17,6 +17,7 @@ import MovimientosDeposito from "../components/MovimientosDeposito";
 import IngresosDeposito from "../components/IngresosDeposito";
 import InventarioDeposito from "../components/InventarioDeposito";
 import ProveedoresDeposito from "../components/ProveedoresDeposito";
+import LibroIvaCompras from "../components/LibroIvaCompras";
 import VentanaRetiroDialog from "../components/VentanaRetiroDialog";
 import { descargarRemitoExcel } from "../utils/descargarRemitoExcel";
 
@@ -52,7 +53,7 @@ const DEP_NAV = [
     ["trazabilidad", "Trazabilidad"], ["papelera", "Papelera"]] },
   { title: "Stock", items: [["ingresos", "Ingresos"], ["inventario", "Inventario"], ["movimientos", "Movimientos"],
     ["remanentes", "Remanentes"], ["devoluciones", "Devoluciones"]] },
-  { title: "Compras", items: [["proveedores", "Proveedores"]] },
+  { title: "Compras", items: [["proveedores", "Proveedores"], ["libroIva", "Libro IVA compras"]] },
 ];
 const DEP_ICONS = {
   pedidos:      ["M9 4h6v3H9zM7 5H5v15h14V5h-2M9 12h6M9 16h4"],
@@ -66,6 +67,7 @@ const DEP_ICONS = {
   remanentes:   ["M4 20V10M10 20V4M16 20v-7M22 20H2"],
   devoluciones: ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 4v4h4"],
   proveedores:  ["M3 21h18M5 21V8l7-4 7 4v13", "M9 21v-6h6v6"],
+  libroIva:     ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z", "M14 3v5h5M9 13h6M9 17h4"],
 };
 
 /** Contador de días listo para retirar: lo que ve el depósito en la fila. */
@@ -1989,6 +1991,13 @@ export default function Deposito() {
       {activeView === "proveedores" && (
         <div style={{ marginTop: 16 }}>
           <ProveedoresDeposito />
+        </div>
+      )}
+
+      {/* ===== LIBRO IVA COMPRAS (para el contador) ===== */}
+      {activeView === "libroIva" && (
+        <div style={{ marginTop: 16 }}>
+          <LibroIvaCompras />
         </div>
       )}
 

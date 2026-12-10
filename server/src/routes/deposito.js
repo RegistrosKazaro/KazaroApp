@@ -1490,6 +1490,9 @@ router.post("/proveedores/:id/notas", mustWarehouse, (req, res) =>
     empresaId: getEmpresaId(req), proveedorId: req.params.id, tipo: req.body?.tipo, comprobante: req.body?.comprobante,
     fecha: req.body?.fecha, observaciones: req.body?.observaciones, usuario: quien(req),
   })));
+// Parte 3e: libro IVA compras del mes.
+router.get("/libro-iva-compras", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => facturasCompra.libroIvaCompras(db, { empresaId: getEmpresaId(req), periodo: req.query?.periodo })));
 // Parte 3d: pagos (órdenes de pago) y su anulación.
 router.post("/proveedores/:id/pagos", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => facturasCompra.registrarPago(db, {

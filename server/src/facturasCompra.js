@@ -346,3 +346,62 @@ export function saldos(db, empresaId) {
     ) GROUP BY id`).all(Number(empresaId), Number(empresaId));
   return new Map(rows.map((r) => [r.id, pesos(r.c)]));
 }
+
+/* ===== Parte 3e: libro IVA compras ===== */
+// Códigos de comprobante de ARCA, como los pide el Libro IVA Digital.
+export const CODIGOS_ARCA = {
+  A: { FC: 1, ND: 2, NC: 3 }, B: { FC: 6, ND: 7, NC: 8 }, C: { FC: 11, ND: 12, NC: 13 },
+  E: { FC: 19, ND: 20, NC: 21 }, M: { FC: 51, ND: 52, NC: 53 },
+};
+
+/**
+ * Libro IVA compras de un mes (por fecha del comprobante). Las notas de crédito
+ * van en negativo, así los totales son el crédito fiscal neto del período.
+ */
+export function libroIvaCompras(db, { empresaId, periodo }) {
+  const mes = String(periodo ?? "").trim();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw falla(400, "Elegí el mes (aaaa-mm).");
+  const rows = db.prepare(`
+    SELECT f.*, COALESCE(f.fecha, date(f.created_at)) AS dia, p.razon_social, p.cuit, p.condicion_iva
+      FROM facturas_compra f JOIN proveedores p ON p.id = f.proveedor_id
+     WHERE f.empresa_id = ? AND substr(COALESCE(f.fecha, date(f.created_at)), 1, 7) = ?
+     ORDER BY dia, f.id`).all(Number(empresaId), mes);
+
+  const tot = { noGravado: 0, exento: 0, percIva: 0, percIibb: 0, internos: 0, total: 0 };
+  const porAlicuota = new Map();   // alícuota → { neto, iva } en centavos
+  const leer = (json) => { try { return JSON.parse(json || "[]"); } catch { return []; } };
+  const filas = rows.map((f) => {
+    const s = f.tipo === "NC" ? -1 : 1;
+    const c = (v) => s * centavos(v || 0);
+    const netos = {}, ivas = {};
+    for (const a of leer(f.alicuotas)) {
+      netos[a.alicuota] = pesos(c(a.neto)); ivas[a.alicuota] = pesos(c(a.iva));
+      const acc = porAlicuota.get(a.alicuota) ?? { neto: 0, iva: 0 };
+      acc.neto += c(a.neto); acc.iva += c(a.iva);
+      porAlicuota.set(a.alicuota, acc);
+    }
+    const perc = leer(f.percepciones);
+    const percIva = perc.filter((p) => p.tipo === "IVA").reduce((t, p) => t + c(p.importe), 0);
+    const percIibb = perc.filter((p) => p.tipo === "IIBB").reduce((t, p) => t + c(p.importe), 0);
+    const fila = { noGravado: c(f.no_gravado), exento: c(f.exento), percIva, percIibb, internos: c(f.impuestos_internos), total: c(f.total) };
+    for (const k of Object.keys(tot)) tot[k] += fila[k];
+    return {
+      id: f.id, fecha: f.dia, tipo: f.tipo, tipoNombre: TIPOS[f.tipo] ?? f.tipo, codigoArca: CODIGOS_ARCA[f.letra]?.[f.tipo] ?? null,
+      numero: numeroComprobante(f.letra, f.punto_venta, f.numero), cuit: f.cuit, razonSocial: f.razon_social,
+      condicionIva: CONDICIONES_IVA.find((x) => x.codigo === Number(f.condicion_iva))?.nombre ?? null,
+      netos, ivas,
+      jurisdiccionesIibb: [...new Set(perc.filter((p) => p.tipo === "IIBB").map((p) => p.jurisdiccion))].join(", ") || null,
+      ...Object.fromEntries(Object.entries(fila).map(([k, v]) => [k, pesos(v)])),
+    };
+  });
+  const alicuotas = [...porAlicuota.keys()].sort((a, b) => b - a);
+  return {
+    periodo: mes, filas, alicuotas,
+    resumen: alicuotas.map((a) => ({ alicuota: a, neto: pesos(porAlicuota.get(a).neto), iva: pesos(porAlicuota.get(a).iva) })),
+    totales: {
+      ...Object.fromEntries(Object.entries(tot).map(([k, v]) => [k, pesos(v)])),
+      neto: pesos([...porAlicuota.values()].reduce((t, x) => t + x.neto, 0)),
+      iva: pesos([...porAlicuota.values()].reduce((t, x) => t + x.iva, 0)),
+    },
+  };
+}
