@@ -16,6 +16,7 @@ import RemanentesDeposito from "../components/RemanentesDeposito";
 import MovimientosDeposito from "../components/MovimientosDeposito";
 import IngresosDeposito from "../components/IngresosDeposito";
 import InventarioDeposito from "../components/InventarioDeposito";
+import ProveedoresDeposito from "../components/ProveedoresDeposito";
 import { descargarRemitoExcel } from "../utils/descargarRemitoExcel";
 
 function isoToday() { return new Date().toISOString().slice(0, 10); }
@@ -1569,6 +1570,7 @@ export default function Deposito() {
             ["preparacion", "Preparación"],
             ["devoluciones", "Devoluciones"],
             ["ingresos", "Ingresos"],
+            ["proveedores", "Proveedores"],
             ["remanentes", "Remanentes"],
             ["inventario", "Inventario"],
             ["movimientos", "Movimientos"],
@@ -1906,6 +1908,13 @@ export default function Deposito() {
         </div>
       )}
       
+      {/* ===== PROVEEDORES (ficha: CUIT, IVA, Ingresos Brutos) ===== */}
+      {activeView === "proveedores" && (
+        <div style={{ marginTop: 16 }}>
+          <ProveedoresDeposito />
+        </div>
+      )}
+
       {/* ===== TOMA DE INVENTARIO (conteo y ajuste de diferencias) ===== */}
       {activeView === "inventario" && (
         <div style={{ marginTop: 16 }}>

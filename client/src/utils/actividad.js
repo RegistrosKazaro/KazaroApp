@@ -41,6 +41,9 @@ const REGLAS = [
   // Toma de inventario
   [/^POST \/deposito\/inventarios$/, () => "Abrió un inventario"],
   [/^PUT \/deposito\/inventarios\/(\d+)\/items\/(\d+)$/, (m) => `Cargó el conteo del insumo ${m[2]} (inventario #${m[1]})`],
+  // Proveedores
+  [/^POST \/deposito\/proveedores$/, () => "Dio de alta un proveedor"],
+  [/^PUT \/deposito\/proveedores\/(\d+)$/, (m) => `Editó el proveedor #${m[1]}`],
   [/^POST \/deposito\/inventarios\/(\d+)\/cerrar$/, (m) => `Cerró el inventario #${m[1]} y ajustó las diferencias`],
   
   // Insumos

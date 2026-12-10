@@ -36,8 +36,10 @@ import { corteUtc, ensureTablasCargados, estadosDeCarga, marcarCargado } from ".
 ensureTablasCargados(db);
 import * as ingresos from "../ingresos.js"
 import * as inventarios from "../inventarios.js";
+import * as proveedores from "../proveedores.js";
 
 inventarios.ensureInventarios(db);
+proveedores.ensureProveedores(db);
 
 const router = Router();
 console.log("[deposito] Router cargado: Modo Seguro (JS JOIN)");
@@ -1420,8 +1422,8 @@ function inventarioResponde(res, hacer) {
     res.json(hacer());
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message });
-    console.error("[deposito] inventario:", e);
-    res.status(500).json({ error: "No se pudo completar la operación del inventario" });
+    console.error("[deposito]", e);
+    res.status(500).json({ error: "No se pudo completar la operación" });
   }
 }
 const quien = (req) => req.user?.username || req.user?.email || null;
@@ -1437,6 +1439,21 @@ router.put("/inventarios/:id/items/:productoId", mustWarehouse, (req, res) =>
     productoId: req.params.productoId, contado: req.body?.contado ?? null, usuario: quien(req) })));
 router.post("/inventarios/:id/cerrar", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => inventarios.cerrar(db, { empresaId: getEmpresaId(req), id: req.params.id, usuario: quien(req) })));
+
+/* ========================= Proveedores =========================
+   La ficha de cada proveedor (CUIT, IVA, Ingresos Brutos, contacto).
+   La lógica está en ../proveedores.js. Usa el mismo inventarioResponde. */
+router.get("/proveedores", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => ({
+    rows: proveedores.listar(db, getEmpresaId(req)),
+    condicionesIva: proveedores.CONDICIONES_IVA,
+    condicionesIibb: proveedores.CONDICIONES_IIBB,
+    provincias: proveedores.PROVINCIAS,
+  })));
+router.post("/proveedores", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => proveedores.crear(db, { empresaId: getEmpresaId(req), datos: req.body, usuario: quien(req) })));
+router.put("/proveedores/:id", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => proveedores.editar(db, { empresaId: getEmpresaId(req), id: req.params.id, datos: req.body, usuario: quien(req) })));
 
 router.get("/remanentes", mustWarehouse, (req, res) => {
   try {
