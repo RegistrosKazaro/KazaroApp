@@ -38,7 +38,7 @@ describe("Cuenta corriente del proveedor", () => {
   it("carga una nota de crédito sólo si tiene motivo y el total cierra", async () => {
     const user = userEvent.setup();
     render(<CuentaProveedor ficha={FICHA} onVolver={() => {}} />);
-    await user.click(await screen.findByRole("button", { name: /Cargar nota/ }));
+    await user.click(await screen.findByRole("button", { name: /Cargar factura sin remito \/ nota/ }));
 
     const guardar = screen.getByRole("button", { name: "Guardar nota" });
     await user.type(screen.getByPlaceholderText("00001"), "1");
@@ -57,6 +57,24 @@ describe("Cuenta corriente del proveedor", () => {
     expect(body).toMatchObject({ tipo: "NC", observaciones: "devolución de 2 bidones",
       comprobante: { letra: "A", puntoVenta: 1, numero: 8, total: 121 } });
     expect(await screen.findByText(/Nota de crédito A 00001-00000008 cargada/)).toBeTruthy();
+  });
+
+  it("carga una factura sin remito (flete) con su concepto", async () => {
+    const user = userEvent.setup();
+    api.post.mockResolvedValueOnce({ data: { id: 9, numero: "A 00001-00000009" } });
+    render(<CuentaProveedor ficha={FICHA} onVolver={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: /Cargar factura sin remito \/ nota/ }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Tipo" }), "FC");
+    expect(screen.getByText(/no mueve stock/)).toBeTruthy();
+    await user.type(screen.getByPlaceholderText("00001"), "1");
+    await user.type(screen.getByPlaceholderText("00001234"), "9");
+    await user.type(screen.getByLabelText("Neto 21%"), "100");
+    await user.type(screen.getByLabelText("Total del comprobante"), "121");
+    await user.type(screen.getByLabelText("Concepto"), "flete");
+    await user.click(screen.getByRole("button", { name: "Guardar factura" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls.at(-1)[1]).toMatchObject({ tipo: "FC", observaciones: "flete" });
+    expect(await screen.findByText(/Factura A 00001-00000009 cargada/)).toBeTruthy();
   });
 
   it("registra un pago con transferencia, lo reparte a la factura impaga y marca la vencida", async () => {

@@ -10,7 +10,13 @@ import { formatMoney } from "../utils/format";
 import DatosComprobante from "./DatosComprobante";
 import { cent, comprobanteParaEnviar, comprobanteVacio, sumaComprobante } from "../utils/comprobanteCompra";
 
-const hoy = () => new Date().toISOString().slice(0, 10);
+// Día de Córdoba: con toISOString, después de las 21 hs la fecha salía de mañana.
+const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Cordoba" });
+const TIPO_NOTA = {
+  FC: { nombre: "Factura", opcion: "Factura sin remito (servicio, flete…)", campo: "Concepto", ejemplo: "flete, servicio de mantenimiento, reparación…" },
+  NC: { nombre: "Nota de crédito", opcion: "Nota de crédito (baja la deuda)", campo: "Motivo", ejemplo: "devolución, diferencia de precio, bonificación…" },
+  ND: { nombre: "Nota de débito", opcion: "Nota de débito (sube la deuda)", campo: "Motivo", ejemplo: "diferencia de precio, intereses…" },
+};
 const MEDIOS = { transferencia: "Transferencia", cheque: "Cheque", echeq: "E-cheq", efectivo: "Efectivo" };
 const medioVacio = () => ({ medio: "transferencia", importe: "", banco: "", numero: "", fechaCobro: "" });
 const errorDe = (e) => e?.response?.data?.error || e?.message || "No se pudo completar la operación";
@@ -48,7 +54,7 @@ export default function CuentaProveedor({ ficha, onVolver }) {
       const { data } = await api.post(`/deposito/proveedores/${ficha.id}/notas`, {
         ...nota, observaciones: nota.observaciones.trim(), comprobante: comprobanteParaEnviar(comp),
       });
-      setMsg(`${nota.tipo === "NC" ? "Nota de crédito" : "Nota de débito"} ${data.numero} cargada.`);
+      setMsg(`${TIPO_NOTA[nota.tipo].nombre} ${data.numero} cargada.`);
       setNota(null);
       await cargar();
     } catch (e) { setErr(errorDe(e)); } finally { setGuardando(false); }
@@ -107,12 +113,13 @@ export default function CuentaProveedor({ ficha, onVolver }) {
         <h2 className="deposito-title">Cuenta corriente: {ficha.razonSocial}</h2>
         <div className="deposito-header-actions">
           <button type="button" className="pill pill--ghost" onClick={onVolver}>Volver</button>
-          {!nota && !pago && <button type="button" className="pill pill--ghost" onClick={abrirNota}>Cargar nota de crédito / débito</button>}
+          {!nota && !pago && <button type="button" className="pill pill--ghost" onClick={abrirNota}>Cargar factura sin remito / nota</button>}
           {!nota && !pago && <button type="button" className="pill" onClick={abrirPago}>Registrar pago</button>}
         </div>
       </div>
       <p className="deposito-footnote">
-        CUIT {ficha.cuit} · {ficha.condicionNombre}. Las facturas entran desde Ingresos al conciliar el remito.
+        CUIT {ficha.cuit} · {ficha.condicionNombre}. Las facturas de mercadería entran desde Ingresos al conciliar el remito;
+        las de servicios o flete, y las notas, se cargan acá.
         El saldo es lo facturado menos las notas de crédito y los pagos.
       </p>
       {err && <div className="state error deposito-state">{err}</div>}
@@ -120,14 +127,13 @@ export default function CuentaProveedor({ ficha, onVolver }) {
 
       {nota && (
         <div className="deposito-items-panel">
-          <div className="deposito-items-title">Cargar nota del proveedor</div>
+          <div className="deposito-items-title">Cargar comprobante del proveedor</div>
           <div className="dev-confirmar" style={{ marginBottom: 8 }}>
             <label className="deposito-field" style={{ flex: "0 1 190px" }}>
               <span>Tipo</span>
               <select className="deposito-search" value={nota.tipo} disabled={guardando} style={{ maxWidth: "none", width: "100%" }}
                 onChange={(e) => setNota((n) => ({ ...n, tipo: e.target.value }))}>
-                <option value="NC">Nota de crédito (baja la deuda)</option>
-                <option value="ND">Nota de débito (sube la deuda)</option>
+                {Object.entries(TIPO_NOTA).map(([t, x]) => <option key={t} value={t}>{x.opcion}</option>)}
               </select>
             </label>
             <label className="deposito-field" style={{ flex: "0 1 150px" }}>
@@ -136,16 +142,21 @@ export default function CuentaProveedor({ ficha, onVolver }) {
                 onChange={(e) => setNota((n) => ({ ...n, fecha: e.target.value }))} />
             </label>
             <label className="deposito-field" style={{ flex: "1 1 260px" }}>
-              <span>Motivo</span>
-              <input className="deposito-search" value={nota.observaciones} disabled={guardando} placeholder="devolución, diferencia de precio, bonificación…"
+              <span>{TIPO_NOTA[nota.tipo].campo}</span>
+              <input className="deposito-search" value={nota.observaciones} disabled={guardando} placeholder={TIPO_NOTA[nota.tipo].ejemplo}
                 style={{ maxWidth: "none", width: "100%" }} onChange={(e) => setNota((n) => ({ ...n, observaciones: e.target.value }))} />
             </label>
           </div>
+          {nota.tipo === "FC" && (
+            <p className="deposito-footnote" style={{ marginTop: 0 }}>
+              Para servicios, flete, reparaciones: no mueve stock. Si es mercadería, cargala desde Ingresos con su remito.
+            </p>
+          )}
           <DatosComprobante ficha={ficha} comp={comp} setComp={setComp} disabled={guardando} />
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <button type="button" className="pill pill--ghost" onClick={() => setNota(null)} disabled={guardando}>Cancelar</button>
             <button type="button" className="pill" onClick={guardar} disabled={!puedeGuardar || guardando}>
-              {guardando ? "Guardando…" : "Guardar nota"}
+              {guardando ? "Guardando…" : `Guardar ${nota.tipo === "FC" ? "factura" : "nota"}`}
             </button>
           </div>
         </div>

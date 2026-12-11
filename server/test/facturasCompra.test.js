@@ -128,7 +128,7 @@ test("cuenta corriente: la factura suma, la NC resta, la ND suma; vencimientos y
   nota("ND", 242);
   assert.throws(() => nota("NC", 121), /ya está cargada/);
   assert.throws(() => nota("NC", 121, { observaciones: " " }), /motivo/);
-  assert.throws(() => nota("XX", 121), /crédito o de débito/);
+  assert.throws(() => nota("XX", 121), /tipo de comprobante/);
   assert.throws(() => fc.cargarNota(db, { empresaId: 2, proveedorId, tipo: "NC", fecha: "2026-11-05", observaciones: "x", comprobante: {} }), /no encontrado/);
 
   const cc = fc.cuentaCorriente(db, { empresaId: 1, proveedorId });
@@ -143,6 +143,24 @@ test("cuenta corriente: la factura suma, la NC resta, la ND suma; vencimientos y
   assert.equal(fc.saldos(db, 1).get(proveedorId), 1331);
   assert.equal(fc.saldos(db, 2).get(proveedorId), undefined);
   assert.throws(() => fc.cuentaCorriente(db, { empresaId: 2, proveedorId }), /no encontrado/);
+});
+
+test("factura sin remito (flete, servicio): entra a la cuenta y al libro IVA, sin stock", op, async () => {
+  const fc = await import("../src/facturasCompra.js");
+  const { id: proveedorId } = prov.crear(db, { empresaId: 1, datos: { razonSocial: "Fletes Test SA", cuit: "30711112223", condicionIva: RI } });
+  const stockAntes = db.prepare(`SELECT SUM(COALESCE(Stock,0)) s FROM Productos WHERE empresa_id = 1`).get().s;
+  const comp = (numero) => ({ letra: "A", puntoVenta: 3, numero, alicuotas: [{ alicuota: 21, neto: 10000 }], total: 12100 });
+  const f = fc.cargarNota(db, { empresaId: 1, proveedorId, tipo: "FC", fecha: "2026-12-05", observaciones: "flete Córdoba–Río Cuarto", comprobante: comp(77) });
+  assert.match(f.numero, /A 00003-00000077/);
+  assert.throws(() => fc.cargarNota(db, { empresaId: 1, proveedorId, tipo: "FC", fecha: "2026-12-05", observaciones: "x", comprobante: comp(77) }), /ya está cargada/);
+  assert.throws(() => fc.cargarNota(db, { empresaId: 1, proveedorId, tipo: "FC", fecha: "2026-12-05", observaciones: "", comprobante: comp(78) }), /concepto/);
+
+  const cc = fc.cuentaCorriente(db, { empresaId: 1, proveedorId });
+  assert.deepEqual(cc.movimientos.map((m) => [m.tipo, m.debe, m.remitos ?? null, m.observaciones]), [["FC", 12100, null, "flete Córdoba–Río Cuarto"]]);
+  assert.equal(cc.saldo, 12100);
+  const libro = fc.libroIvaCompras(db, { empresaId: 1, periodo: "2026-12" });
+  assert.ok(JSON.stringify(libro).includes("Fletes Test SA"), "la factura sin remito va al libro IVA");
+  assert.equal(db.prepare(`SELECT SUM(COALESCE(Stock,0)) s FROM Productos WHERE empresa_id = 1`).get().s, stockAntes);
 });
 
 /* ===== Parte 3d: pagos ===== */

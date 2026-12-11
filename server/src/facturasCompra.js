@@ -129,15 +129,23 @@ export function ensureFacturasCompra(db) {
 
 export const TIPOS = { FC: "Factura", NC: "Nota de crédito", ND: "Nota de débito" };
 
-/** Nota de crédito o débito del proveedor: mismos controles fiscales que la factura. */
+/**
+ * Comprobante del proveedor que no viene con un remito: nota de crédito/débito,
+ * o factura sin remito (servicio, flete, reparación). Mismos controles fiscales
+ * que la factura de Ingresos; no mueve stock. Una factura de mercadería va por
+ * Ingresos, que es donde sube el stock.
+ */
 export function cargarNota(db, { empresaId, proveedorId, tipo, comprobante, fecha, observaciones, usuario }) {
-  if (tipo !== "NC" && tipo !== "ND") throw falla(400, "Elegí nota de crédito o de débito.");
+  if (!TIPOS[tipo]) throw falla(400, "Elegí el tipo de comprobante.");
+  const esFactura = tipo === "FC";
   const prov = db.prepare(`SELECT condicion_iva FROM proveedores WHERE id = ? AND empresa_id = ?`).get(Number(proveedorId), Number(empresaId));
   if (!prov) throw falla(404, "Proveedor no encontrado.");
   const dia = String(fecha ?? "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw falla(400, "Falta la fecha de la nota.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw falla(400, `Falta la fecha de la ${esFactura ? "factura" : "nota"}.`);
   const motivo = String(observaciones ?? "").trim().slice(0, 500);
-  if (!motivo) throw falla(400, "Escribí el motivo de la nota (devolución, diferencia de precio…).");
+  if (!motivo) {
+    throw falla(400, esFactura ? "Escribí el concepto de la factura (flete, servicio de…)." : "Escribí el motivo de la nota (devolución, diferencia de precio…).");
+  }
   const c = validarComprobante(comprobante ?? {}, prov.condicion_iva);
   try {
     const id = Number(db.prepare(
