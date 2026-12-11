@@ -16,6 +16,11 @@ export function ensureVentanaRetiro(db) {
     "pendiente_retiro_fecha", "pendiente_retiro_hora_desde", "pendiente_retiro_hora_hasta"]) {
     if (!cols.includes(c)) db.exec(`ALTER TABLE Pedidos ADD COLUMN ${c} TEXT DEFAULT NULL`);
   }
+  // Cuánto de lo pendiente de cada línea se liberó para esta entrega (el resto sigue pendiente).
+  const itemCols = db.prepare("PRAGMA table_info(PedidoItems)").all().map((c) => c.name.toLowerCase());
+  if (itemCols.length && !itemCols.includes("pendiente_listo")) {
+    db.exec(`ALTER TABLE PedidoItems ADD COLUMN pendiente_listo REAL NOT NULL DEFAULT 0`);
+  }
 }
 
 /** Valida lo que manda el depósito: día (hoy o después) y horario desde < hasta. */

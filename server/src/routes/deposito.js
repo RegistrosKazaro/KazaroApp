@@ -131,9 +131,95 @@ export function debeRecibirMail({ recibeMail = null, empresaId = null } = {}) {
   if (recibeMail === 0 || recibeMail === false) return false;
   return !EMPRESAS_SIN_MAIL.has(Number(empresaId));
 }
+const pesosAr = (n) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 }).format(Number(n || 0));
+const escHtml = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/**
+ * Arma el mail de "listo para retirar". Va en dos partes: lo que se retira en
+ * esta entrega y lo que sigue pendiente (si queda algo). Sirve para el pedido y
+ * para cuando se libera (todo o parte de) lo que había quedado pendiente.
+ * retira / queda: [{ code, name, qty, subtotal? }]
+ */
+export function armarMailListo({ nro, servicioNombre, empleadoNombre, esPendiente = false, retira = [], queda = [],
+  fechaPedido = "—", fechaCierre = "—", cuandoRetirar = null }) {
+  const total = retira.reduce((t, it) => t + Number(it.subtotal || 0), 0);
+  const titulo = esPendiente ? `Pendiente del pedido #${nro} — Listo para retirar` : `Pedido #${nro} — Listo para retirar`;
+  const aviso = esPendiente
+    ? "Lo que había quedado pendiente de tu pedido ya está <strong>preparado y listo para retirar</strong> en el depósito."
+    : "Tu pedido de insumos ya está <strong>preparado y listo para retirar</strong> en el depósito.";
+  const lineasTexto = (l) => l.map((it) => `  [${it.code || "—"}] ${it.name}  ×  ${it.qty}`).join("\n");
+
+  const text = [
+    `Hola ${empleadoNombre},`,
+    ``,
+    esPendiente
+      ? `Lo que había quedado pendiente de tu pedido #${nro}${servicioNombre ? ` ("${servicioNombre}")` : ""} ya está listo para retirar en el depósito.`
+      : `Tu pedido de insumos #${nro}${servicioNombre ? ` para el servicio "${servicioNombre}"` : ""} ya está preparado y listo para retirar en el depósito.`,
+    ...(cuandoRetirar ? [``, `Podés retirarlo desde el ${cuandoRetirar}.`] : []),
+    ``,
+    `Lo que retirás ahora:`,
+    `${"─".repeat(45)}`,
+    retira.length ? lineasTexto(retira) : "  (sin detalle disponible)",
+    `${"─".repeat(45)}`,
+    `Total de lo que retirás: ${pesosAr(total)}`,
+    ...(queda.length ? [``, `Quedó pendiente (te avisamos cuando esté listo):`, lineasTexto(queda)] : []),
+    ``,
+    `Fecha del pedido:   ${fechaPedido}`,
+    `Listo para retiro:  ${fechaCierre}`,
+    ``,
+    `Por favor, acercate al depósito a retirar tus materiales.`,
+  ].join("\n");
+
+  const th = (t, right = false) => `<th style="padding:8px 10px;text-align:${right ? "right" : "left"};border-bottom:2px solid #e5e7eb;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;">${t}</th>`;
+  const tabla = (l, colorTitulo, tituloTabla) => `
+      <h3 style="font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:${colorTitulo};margin:0 0 8px;">${tituloTabla}</h3>
+      <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px;">
+        <thead><tr style="background:#f3f4f6;">${th("Código")}${th("Insumo")}${th("Cantidad", true)}</tr></thead>
+        <tbody>${l.length ? l.map((it) => `
+          <tr>
+            <td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;font-family:monospace;font-size:13px;">${escHtml(it.code || "—")}</td>
+            <td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;">${escHtml(it.name)}</td>
+            <td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;font-variant-numeric:tabular-nums;">${it.qty}</td>
+          </tr>`).join("") : `<tr><td colspan="3" style="padding:8px 10px;color:#6b7280;">Sin detalle disponible</td></tr>`}</tbody>
+      </table>`;
+
+  const html = `
+<!DOCTYPE html>
+<html lang="es">
+<body style="margin:0;padding:24px;background:#f8fafc;font-family:sans-serif;color:#111827;">
+  <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e5e7eb;">
+    <div style="background:#1d4ed8;padding:20px 28px;">
+      <h1 style="margin:0;font-size:20px;color:#ffffff;font-weight:700;">${titulo}</h1>
+      ${servicioNombre ? `<p style="margin:4px 0 0;color:#bfdbfe;font-size:14px;">Servicio: ${escHtml(servicioNombre)}</p>` : ""}
+    </div>
+    <div style="padding:24px 28px;">
+      <p style="margin:0 0 16px;">Hola <strong>${escHtml(empleadoNombre)}</strong>,</p>
+      <p style="margin:0 0 20px;background:#eff6ff;border-left:4px solid #2563eb;padding:12px 16px;border-radius:4px;">${aviso}</p>
+      ${cuandoRetirar ? `<p style="margin:0 0 20px;background:#ecfdf5;border-left:4px solid #059669;padding:12px 16px;border-radius:4px;font-size:15px;">
+        <strong>Cuándo retirarlo:</strong> desde el ${cuandoRetirar}.
+      </p>` : ""}
+      ${tabla(retira, "#1d4ed8", "Lo que retirás ahora")}
+      <p style="font-size:16px;font-weight:700;margin:0 0 20px;">Total de lo que retirás: ${pesosAr(total)}</p>
+      ${queda.length ? `${tabla(queda, "#b45309", "Quedó pendiente")}
+      <p style="margin:-8px 0 20px;font-size:13px;color:#92400e;">Te vamos a avisar por mail cuando esté listo para retirar.</p>` : ""}
+      <table style="font-size:13px;color:#6b7280;border-spacing:0;margin-bottom:24px;">
+        <tr><td style="padding:2px 0;">Fecha del pedido:</td><td style="padding:2px 0 2px 16px;color:#374151;">${fechaPedido}</td></tr>
+        <tr><td style="padding:2px 0;">Listo para retiro:</td><td style="padding:2px 0 2px 16px;color:#374151;">${fechaCierre}</td></tr>
+        ${cuandoRetirar ? `<tr><td style="padding:2px 0;">Retiro:</td><td style="padding:2px 0 2px 16px;color:#374151;">desde el ${cuandoRetirar}</td></tr>` : ""}
+      </table>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const asunto = esPendiente ? `PENDIENTE DEL PEDIDO #${nro} LISTO PARA RETIRAR` : `PEDIDO #${nro} LISTO PARA RETIRAR`;
+  return { subject: servicioNombre ? `${asunto} — ${servicioNombre}` : asunto, text, html };
+}
+
 // Aviso de "listo para retirar": va ÚNICAMENTE al supervisor que hizo el pedido
 // (además de la notificación in-app). Sin copias a nadie más.
-async function notifyOrderReady(orderId, closedAt, ventana = null) {
+// Para el pedido, retira/queda salen de sus ítems; para un pendiente, los manda la ruta.
+async function notifyOrderReady(orderId, closedAt, ventana = null, { esPendiente = false, retira = null, queda = null } = {}) {
   try {
     const pedido = getFullOrder(Number(orderId));
     if (!pedido) return;
@@ -158,102 +244,19 @@ async function notifyOrderReady(orderId, closedAt, ventana = null) {
       return;
     }
 
-    const servicioNombre = pedido.ServicioID
-      ? getServiceNameById(String(pedido.ServicioID)) || `Servicio ${pedido.ServicioID}`
-      : null;
-    const empleadoNombre =
-      getEmployeeDisplayName(empleadoId) || empleado?.username || `Empleado ${empleadoId}`;
-    const nro = pad7(pedido.id);
-
-    // La base guarda UTC: fmtAr lo pasa a hora de Córdoba.
-    const fmtDate = (raw) => fmtAr(raw) || "—";
-    const fechaPedido = fmtDate(pedido.Fecha);
-    const fechaCierre = fmtDate(closedAt);
-    const cuandoRetirar = ventana ? textoVentana(ventana) : null;
-
-    const totalStr = pedido.Total != null
-      ? new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 }).format(Number(pedido.Total))
-      : "—";
-
     const items = pedido.items || [];
-
-    const itemsText = items.length
-      ? items.map(it => `  [${it.code || "—"}] ${it.name}  ×  ${it.qty}`).join("\n")
-      : "  (sin detalle disponible)";
-
-    const text = [
-      `Hola ${empleadoNombre},`,
-      ``,
-      `Tu pedido de insumos #${nro}${servicioNombre ? ` para el servicio "${servicioNombre}"` : ""} ya está preparado y listo para retirar en el depósito.`,
-      ``,
-      `Detalle del pedido:`,
-      `${"─".repeat(45)}`,
-      itemsText,
-      `${"─".repeat(45)}`,
-      `Total: ${totalStr}`,
-      ``,
-      `Fecha del pedido:   ${fechaPedido}`,
-      `Listo para retiro:  ${fechaCierre}`,
-      ...(cuandoRetirar ? [``, `Podés retirarlo desde el ${cuandoRetirar}.`] : []),
-      ``,
-      `Por favor, acercate al depósito a retirar tus materiales.`,
-    ].join("\n");
-
-    const itemsHtml = items.length
-      ? items.map(it => `
-          <tr>
-            <td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;font-family:monospace;font-size:13px;">${it.code || "—"}</td>
-            <td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;">${it.name}</td>
-            <td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;font-variant-numeric:tabular-nums;">${it.qty}</td>
-          </tr>`).join("")
-      : `<tr><td colspan="3" style="padding:8px 10px;color:#6b7280;">Sin detalle disponible</td></tr>`;
-
-    const html = `
-<!DOCTYPE html>
-<html lang="es">
-<body style="margin:0;padding:24px;background:#f8fafc;font-family:sans-serif;color:#111827;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e5e7eb;">
-    <div style="background:#1d4ed8;padding:20px 28px;">
-      <h1 style="margin:0;font-size:20px;color:#ffffff;font-weight:700;">
-        Pedido #${nro} — Listo para retirar
-      </h1>
-      ${servicioNombre ? `<p style="margin:4px 0 0;color:#bfdbfe;font-size:14px;">Servicio: ${servicioNombre}</p>` : ""}
-    </div>
-    <div style="padding:24px 28px;">
-      <p style="margin:0 0 16px;">Hola <strong>${empleadoNombre}</strong>,</p>
-      <p style="margin:0 0 20px;background:#eff6ff;border-left:4px solid #2563eb;padding:12px 16px;border-radius:4px;">
-        Tu pedido de insumos ya está <strong>preparado y listo para retirar</strong> en el depósito.
-      </p>
-      ${cuandoRetirar ? `<p style="margin:0 0 20px;background:#ecfdf5;border-left:4px solid #059669;padding:12px 16px;border-radius:4px;font-size:15px;">
-        <strong>Cuándo retirarlo:</strong> desde el ${cuandoRetirar}.
-      </p>` : ""}
-      <h3 style="font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:#6b7280;margin:0 0 8px;">
-        Detalle del pedido
-      </h3>
-      <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px;">
-        <thead>
-          <tr style="background:#f3f4f6;">
-            <th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e5e7eb;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;">Código</th>
-            <th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e5e7eb;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;">Insumo</th>
-            <th style="padding:8px 10px;text-align:right;border-bottom:2px solid #e5e7eb;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;">Cantidad</th>
-          </tr>
-        </thead>
-        <tbody>${itemsHtml}</tbody>
-      </table>
-      <p style="font-size:16px;font-weight:700;margin:0 0 20px;">Total: ${totalStr}</p>
-      <table style="font-size:13px;color:#6b7280;border-spacing:0;margin-bottom:24px;">
-        <tr><td style="padding:2px 0;">Fecha del pedido:</td><td style="padding:2px 0 2px 16px;color:#374151;">${fechaPedido}</td></tr>
-        <tr><td style="padding:2px 0;">Listo para retiro:</td><td style="padding:2px 0 2px 16px;color:#374151;">${fechaCierre}</td></tr>
-        ${cuandoRetirar ? `<tr><td style="padding:2px 0;">Retiro:</td><td style="padding:2px 0 2px 16px;color:#374151;">desde el ${cuandoRetirar}</td></tr>` : ""}
-      </table>
-    </div>
-  </div>
-</body>
-</html>`;
-
-    const subject = servicioNombre
-      ? `PEDIDO #${nro} LISTO PARA RETIRAR — ${servicioNombre}`
-      : `PEDIDO #${nro} LISTO PARA RETIRAR`;
+    const mail = armarMailListo({
+      nro: pad7(pedido.id),
+      servicioNombre: pedido.ServicioID ? getServiceNameById(String(pedido.ServicioID)) || `Servicio ${pedido.ServicioID}` : null,
+      empleadoNombre: getEmployeeDisplayName(empleadoId) || empleado?.username || `Empleado ${empleadoId}`,
+      esPendiente,
+      retira: retira ?? items.filter((it) => Number(it.qty) > 0).map((it) => ({ code: it.code, name: it.name, qty: it.qty, subtotal: it.subtotal })),
+      queda: queda ?? items.filter((it) => Number(it.pendiente) > 0).map((it) => ({ code: it.code, name: it.name, qty: it.pendiente })),
+      // La base guarda UTC: fmtAr lo pasa a hora de Córdoba.
+      fechaPedido: fmtAr(pedido.Fecha) || "—",
+      fechaCierre: fmtAr(closedAt) || "—",
+      cuandoRetirar: ventana ? textoVentana(ventana) : null,
+    });
 
     // El aviso de "listo para retirar" va ÚNICAMENTE al supervisor que hizo el
     // pedido. exclusive ignora los destinatarios globales (MAIL_TO/CC/BCC), que
@@ -261,10 +264,8 @@ async function notifyOrderReady(orderId, closedAt, ventana = null) {
     await sendMail({
       to: supervisorEmail,
       exclusive: true,
-      subject,
-      text,
-      html,
-      entityType: "pedido_listo",
+      ...mail,
+      entityType: esPendiente ? "pendiente_listo" : "pedido_listo",
       entityId: String(orderId),
       empresaId,
       // Este aviso sale en segundo plano: nadie está esperando la respuesta,
@@ -273,7 +274,7 @@ async function notifyOrderReady(orderId, closedAt, ventana = null) {
       reintentos: true,
     });
 
-    console.log(`[deposito] Notificación enviada a ${supervisorEmail} — pedido #${nro}`);
+    console.log(`[deposito] Notificación enviada a ${supervisorEmail} — pedido #${pad7(pedido.id)}${esPendiente ? " (pendiente)" : ""}`);
   } catch (e) {
     console.warn("[deposito] notifyOrderReady error:", e?.message || e);
   }
@@ -441,6 +442,7 @@ router.get("/orders", mustWarehouse, (req, res) => {
                    ${hasCodigo ? "Codigo AS codigo," : "NULL AS codigo,"}
                    Cantidad  AS cantidad,
                    COALESCE(cantidad_pendiente,0) AS pendiente,
+                   COALESCE(pendiente_listo,0) AS listo,
                    Precio    AS precio,
                    Subtotal  AS subtotal
             FROM PedidoItems
@@ -461,6 +463,7 @@ router.get("/orders", mustWarehouse, (req, res) => {
               // Cuánto de esta línea todavía no salió, y cuánto sí se entrega.
               pendiente,
               entregado: Math.max(0, cantidad - pendiente),
+              listo: Math.min(pendiente, Number(item.listo || 0)),
               precio: Number(item.precio || 0),
               subtotal: Number(item.subtotal || 0),
             });
@@ -614,6 +617,10 @@ router.get("/orders", mustWarehouse, (req, res) => {
       if (!estadoPend) estadoPend = "open";
 
       const base = cleanRows.find((c) => String(c.id) === String(id));
+      // Listo para retirar con una parte liberada: la tarjeta muestra sólo lo que sale.
+      const parcial = estadoPend === "closed" && items.some((i) => i.listo > 0);
+      const sale = (i) => (parcial ? i.listo : i.pendiente);
+      const visibles = items.filter((i) => sale(i) > 0).map((i) => ({ ...i, cantidad: sale(i), subtotal: i.precio * sale(i) }));
       pendientesRows.push({
         ...base,
         // Clave propia: la tarjeta convive con el pedido original en la lista.
@@ -621,9 +628,11 @@ router.get("/orders", mustWarehouse, (req, res) => {
         esPendiente: true,
         pedidoOrigenId: id,
         // Se muestran las unidades que faltan entregar, no las originales.
-        items: items.map((i) => ({ ...i, cantidad: i.pendiente, subtotal: i.precio * i.pendiente })),
-        itemsTodos: items.map((i) => ({ ...i, cantidad: i.pendiente, subtotal: i.precio * i.pendiente })),
-        total: items.reduce((s, i) => s + i.precio * i.pendiente, 0),
+        items: visibles,
+        itemsTodos: visibles,
+        total: visibles.reduce((s, i) => s + i.subtotal, 0),
+        // Lo que sigue pendiente para otra entrega (vuelve a "Pendientes" al retirar esto).
+        quedaDespues: parcial ? items.reduce((s, i) => s + (i.pendiente - i.listo), 0) : 0,
         status: estadoPend === "closed" ? "closed" : (estadoPend === "preparing" ? "preparing" : "open"),
         closedAt: row.pendiente_closedat || null,
         retiroAt: row.pendiente_retiro_at || null,
@@ -1164,13 +1173,17 @@ router.put("/orders/:id/pendiente/:action", mustWarehouse, (req, res) => {
       return res.json({ ok: true, estado: r.restante ? "parcial" : "eliminado", unidades: r.unidades, lineas: aTocar.length });
     }
 
+    const limpiarListo = () => db.prepare(`UPDATE PedidoItems SET pendiente_listo = 0 WHERE PedidoID = ?`).run(id);
+
     if (action === "prepare") {
+      limpiarListo();
       db.prepare(`UPDATE Pedidos SET pendiente_status='preparing', pendiente_closedat=NULL,
         pendiente_retiro_fecha=NULL, pendiente_retiro_hora_desde=NULL, pendiente_retiro_hora_hasta=NULL WHERE PedidoID=?`).run(id);
       return res.json({ ok: true, estado: "preparing" });
     }
 
     if (action === "reopen") {
+      limpiarListo();
       db.prepare(
         `UPDATE Pedidos SET pendiente_status='open', pendiente_closedat=NULL, pendiente_retiro_at=NULL,
            pendiente_retiro_fecha=NULL, pendiente_retiro_hora_desde=NULL, pendiente_retiro_hora_hasta=NULL WHERE PedidoID=?`
@@ -1181,37 +1194,102 @@ router.put("/orders/:id/pendiente/:action", mustWarehouse, (req, res) => {
     if (action === "close") {
       let ventana;
       try { ventana = leerVentana(req.body); } catch (e) { return res.status(400).json({ error: e.message }); }
+      // Qué sale en esta entrega: por defecto todo lo pendiente. Se puede liberar
+      // sólo una parte (lo que hay); el resto sigue pendiente para otra entrega.
+      const salen = new Map(pendientes.map((p) => [Number(p.pid), Number(p.pend)]));
+      if (Array.isArray(req.body?.items)) {
+        for (const p of pendientes) salen.set(Number(p.pid), 0);
+        for (const x of req.body.items) {
+          const pid = Number(x?.productoId ?? x?.productId);
+          const cant = Number(x?.cantidad);
+          const p = pendientes.find((q) => Number(q.pid) === pid);
+          if (!p) return res.status(400).json({ error: `El insumo ${pid} no está pendiente en este pedido` });
+          if (!Number.isInteger(cant) || cant < 0 || cant > Number(p.pend)) {
+            return res.status(400).json({ error: `De ${p.nombre} se pueden liberar entre 0 y ${p.pend}.` });
+          }
+          salen.set(pid, cant);
+        }
+      }
+      if (![...salen.values()].some((c) => c > 0)) return res.status(400).json({ error: "Elegí al menos un insumo para liberar." });
+
       // Queda el movimiento de esta entrega para el control de despachos.
-      const entregados = pendientes.map((p) => ({ productId: Number(p.pid), cantidad: Number(p.pend) }));
+      const entregados = [...salen].filter(([, c]) => c > 0).map(([productId, cantidad]) => ({ productId, cantidad }));
       const r = registrarEntregaPendientes(id, entregados, { bajarPendiente: false, fecha: ahora });
       if (!r.ok) return res.status(400).json({ error: r.error || "No se pudo registrar la entrega" });
-      db.prepare(`UPDATE Pedidos SET pendiente_status='closed', pendiente_closedat=?,
-        pendiente_retiro_fecha=?, pendiente_retiro_hora_desde=?, pendiente_retiro_hora_hasta=? WHERE PedidoID=?`)
-        .run(ahora, ventana.fecha, ventana.desde, ventana.hasta, id);
+      const lineas = db.prepare(`SELECT PedidoItemID AS rid, ProductoID AS pid, Codigo AS code, Nombre AS name, Precio AS precio,
+          COALESCE(cantidad_pendiente,0) AS pend FROM PedidoItems WHERE PedidoID = ? AND COALESCE(cantidad_pendiente,0) > 0 ORDER BY PedidoItemID`).all(id);
+      db.transaction(() => {
+        const marcar = db.prepare(`UPDATE PedidoItems SET pendiente_listo = ? WHERE PedidoItemID = ?`);
+        const resta = new Map(salen);
+        for (const l of lineas) {   // un insumo repetido en dos líneas: se reparte en orden
+          const va = Math.min(Number(l.pend), resta.get(Number(l.pid)) ?? 0);
+          resta.set(Number(l.pid), (resta.get(Number(l.pid)) ?? 0) - va);
+          l.va = va;
+          marcar.run(va, l.rid);
+        }
+        db.prepare(`UPDATE Pedidos SET pendiente_status='closed', pendiente_closedat=?,
+          pendiente_retiro_fecha=?, pendiente_retiro_hora_desde=?, pendiente_retiro_hora_hasta=? WHERE PedidoID=?`)
+          .run(ahora, ventana.fecha, ventana.desde, ventana.hasta, id);
+      })();
       try { anotarYLiberarPicking(req, id); }
       catch (e) { console.warn("[deposito] liberar picking (pendiente):", e?.message || e); }
-      return res.json({ ok: true, estado: "closed", entrega: r.entrega });
+
+      // Aviso al supervisor (campana + mail), igual que cuando sale el pedido.
+      const retira = lineas.filter((l) => l.va > 0).map((l) => ({ code: l.code, name: l.name, qty: l.va, subtotal: l.va * Number(l.precio || 0) }));
+      const queda = lineas.filter((l) => l.pend - l.va > 0).map((l) => ({ code: l.code, name: l.name, qty: l.pend - l.va }));
+      try {
+        const cab = db.prepare(`SELECT EmpleadoID, empresa_id FROM Pedidos WHERE PedidoID = ?`).get(id);
+        if (cab?.EmpleadoID) {
+          db.prepare("INSERT INTO notifications (empresa_id, empleado_id, tipo, titulo, cuerpo, link) VALUES (?, ?, 'pedido_listo', ?, ?, ?)")
+            .run(cab.empresa_id ?? null, cab.EmpleadoID, `Pendiente del pedido #${pad7(id)} listo para retiro`,
+              `Lo que había quedado pendiente${queda.length ? " (una parte)" : ""} está listo para retirar desde el ${textoVentana(ventana)}.`,
+              "/app/supervisor/mis-pedidos");
+        }
+      } catch (e) { console.warn("[notif] pendiente close:", e?.message); }
+      notifyOrderReady(id, ahora, ventana, { esPendiente: true, retira, queda })
+        .catch((e) => console.warn("[deposito] notifyOrderReady (pendiente):", e?.message || e));
+      return res.json({ ok: true, estado: "closed", entrega: r.entrega, quedaPendiente: queda.reduce((t, x) => t + x.qty, 0) });
     }
 
     if (action === "pickup") {
       if (String(ped.pendiente_status || "").toLowerCase() !== "closed") {
         return res.status(400).json({ error: "Primero marcalo como listo para retirar" });
       }
-      // Recién al retirarse se descuenta el stock y se limpia el pendiente,
-      // que es cuando el material efectivamente salió.
-      const deltas = pendientes.map((p) => ({
-        productId: Number(p.pid), delta: Number(p.pend), nombre: p.nombre,
-      }));
-      const st = applyOrderStockDelta(id, deltas, { permitirNegativo: false });
+      // Recién al retirarse se descuenta el stock y se baja el pendiente, que es
+      // cuando el material efectivamente salió. Sólo lo liberado; si nunca se
+      // eligió una parte (pendientes marcados antes de esto), sale todo.
+      const lineas = db.prepare(`SELECT PedidoItemID AS rid, ProductoID AS pid, Nombre AS nombre,
+          COALESCE(cantidad_pendiente,0) AS pend, COALESCE(pendiente_listo,0) AS listo
+        FROM PedidoItems WHERE PedidoID = ? AND COALESCE(cantidad_pendiente,0) > 0`).all(id);
+      const hayParte = lineas.some((l) => l.listo > 0);
+      const sale = (l) => (hayParte ? Math.min(Number(l.listo), Number(l.pend)) : Number(l.pend));
+      const porInsumo = new Map();
+      for (const l of lineas) {
+        const x = porInsumo.get(l.pid) ?? { productId: Number(l.pid), delta: 0, nombre: l.nombre };
+        x.delta += sale(l);
+        porInsumo.set(l.pid, x);
+      }
+      const st = applyOrderStockDelta(id, [...porInsumo.values()].filter((d) => d.delta > 0), { permitirNegativo: false });
       if (!st.ok) {
         return res.status(400).json({
           error: "No hay stock suficiente para entregar esos pendientes",
           faltantes: st.faltantes || null,
         });
       }
-      db.prepare(`UPDATE PedidoItems SET cantidad_pendiente = 0 WHERE PedidoID = ?`).run(id);
-      db.prepare(`UPDATE Pedidos SET pendiente_status='closed', pendiente_retiro_at=? WHERE PedidoID=?`).run(ahora, id);
-      return res.json({ ok: true, estado: "retirado" });
+      const resto = db.transaction(() => {
+        const bajar = db.prepare(`UPDATE PedidoItems SET cantidad_pendiente = ?, pendiente_listo = 0 WHERE PedidoItemID = ?`);
+        for (const l of lineas) bajar.run(Number(l.pend) - sale(l), l.rid);
+        const n = Number(db.prepare(`SELECT COALESCE(SUM(cantidad_pendiente),0) AS n FROM PedidoItems WHERE PedidoID = ?`).get(id).n);
+        if (n > 0) {
+          // Lo que no se liberó vuelve a "Pendientes" para la próxima entrega.
+          db.prepare(`UPDATE Pedidos SET pendiente_status='open', pendiente_closedat=NULL, pendiente_retiro_at=NULL,
+            pendiente_retiro_fecha=NULL, pendiente_retiro_hora_desde=NULL, pendiente_retiro_hora_hasta=NULL WHERE PedidoID=?`).run(id);
+        } else {
+          db.prepare(`UPDATE Pedidos SET pendiente_status='closed', pendiente_retiro_at=? WHERE PedidoID=?`).run(ahora, id);
+        }
+        return n;
+      })();
+      return res.json({ ok: true, estado: resto > 0 ? "parcial" : "retirado", quedaPendiente: resto });
     }
 
     return res.status(400).json({ error: "Acción inválida" });

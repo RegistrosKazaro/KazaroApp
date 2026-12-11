@@ -1,6 +1,6 @@
 // Al marcar "listo para retirar" se pide día y horario: es lo que va en el mail.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import VentanaRetiroDialog from "./VentanaRetiroDialog";
 
@@ -44,5 +44,29 @@ describe("Ventana de retiro", () => {
     expect(screen.getByText("No hay stock")).toBeTruthy();
     await user.keyboard("{Escape}");
     expect(onCancelar).toHaveBeenCalled();
+  });
+});
+
+describe("VentanaRetiroDialog en un pendiente", () => {
+  it("deja liberar sólo una parte y manda las cantidades por insumo", async () => {
+    const onConfirmar = vi.fn();
+    const pedido = { displayId: "0000123", esPendiente: true, items: [
+      { productId: 7, nombre: "Lavandina", cantidad: 4 },
+      { productId: 9, nombre: "Bolsas", cantidad: 10 },
+    ] };
+    render(<VentanaRetiroDialog pedido={pedido} onConfirmar={onConfirmar} onCancelar={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Sale ahora de Lavandina"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Sale ahora de Bolsas"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: /Marcar listo/ }));
+    expect(onConfirmar).toHaveBeenCalledWith(expect.objectContaining({
+      items: [{ productoId: 7, cantidad: 2 }, { productoId: 9, cantidad: 0 }],
+    }));
+  });
+
+  it("no deja pasar más de lo pendiente", () => {
+    const pedido = { displayId: "1", esPendiente: true, items: [{ productId: 7, nombre: "Lavandina", cantidad: 4 }] };
+    render(<VentanaRetiroDialog pedido={pedido} onConfirmar={() => {}} onCancelar={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Sale ahora de Lavandina"), { target: { value: "5" } });
+    expect(screen.getByRole("button", { name: /Marcar listo/ })).toBeDisabled();
   });
 });

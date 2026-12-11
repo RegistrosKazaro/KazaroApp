@@ -1159,6 +1159,9 @@ function DepositoOrdersPanel({ pedidosPorDia }) {
                           pendiente
                         </span>
                       )}
+                      {o.quedaDespues > 0 && (
+                        <div className="deposito-footnote" style={{ margin: "2px 0 0" }}>sale una parte · siguen {o.quedaDespues} pendientes</div>
+                      )}
                     </td>
                     <td>{remitoNum(o)}</td>
                     <td>
