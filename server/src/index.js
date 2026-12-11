@@ -28,6 +28,7 @@ import { requireCsrf } from "./utils/simpleCsrf.js";
 import { startReminderJob } from "./utils/reminderJob.js";
 import { startFlexxusMatchJob } from "./utils/flexxusMatchJob.js";
 import { startFlexxusStockJob } from "./utils/flexxusStockJob.js";
+import flexxusWebhookRoutes from "./routes/flexxusWebhook.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
@@ -42,6 +43,9 @@ if (env.TRUST_PROXY) {
 
 // ✅ CORS (debe permitir credentials si usás cookies)
 app.use(createCorsMiddleware());
+
+// Avisos de Flexxus: antes de express.json porque la firma va sobre el cuerpo crudo.
+app.use("/flexxus/webhook", flexxusWebhookRoutes);
 
 // ✅ Body + cookies (cookies deben estar antes del CSRF)
 app.use(express.json());

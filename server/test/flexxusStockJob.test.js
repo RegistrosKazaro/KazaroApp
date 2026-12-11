@@ -257,3 +257,16 @@ t("si un código conocido pasa a estar repetido, deja de tocarse", async () => {
   await paso();
   assert.equal(stock("1-9001"), 8);
 });
+
+t("un aviso de Flexxus fuerza leer todo aunque toque parcial", async () => {
+  let ahora = AHORA;
+  const s = servidor(BASE());
+  const paso = crear(s, { reloj: () => ahora });
+  await paso();
+  ahora += 2 * 60000;
+  s.data = [...BASE().slice(1), art("9001", 5, { fecha: "2026-11-30 09:00:00" })];   // transferencia sin fecha nueva
+  const r = await paso({ forzarCompleta: true });
+  assert.equal(r.completa, true);
+  assert.equal(s.pedidos.at(-1).fechamodificacion, undefined);
+  assert.equal(stock("1-9001"), 5);
+});

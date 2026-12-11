@@ -106,9 +106,11 @@ export function crearSincronizacion({
     })();
   }
 
-  return async function paso() {
+  // forzarCompleta: la pide un aviso de Flexxus. Se lee todo porque no está probado
+  // que las transferencias cambien la fecha de modificación.
+  return async function paso({ forzarCompleta = false } = {}) {
     const inicio = reloj();
-    const completa = desde === null || inicio - ultimaCompleta >= CADA_CUANTO_COMPLETA;
+    const completa = forzarCompleta || desde === null || inicio - ultimaCompleta >= CADA_CUANTO_COMPLETA;
     const leidas = await leer(cliente, completa ? {} : { desde: horaArg(desde - SOLAPE) });
 
     if (completa) doblesFlexxus = repetidos(leidas.map((f) => f.code));
@@ -175,6 +177,16 @@ export function crearAviso({ para, enviar = sendMail }) {
   };
 }
 
+// Un aviso de Flexxus adelanta la próxima corrida. Varios avisos juntos (un remito
+// mueve muchos artículos) se juntan en una sola lectura, a lo sumo una por minuto.
+const DEMORA_AVISO = MIN;
+let despertador = null;
+
+/** Lo llama el receptor de avisos. Si la sincronización está apagada, no hace nada. */
+export function despertarSincronizacion() {
+  despertador?.();
+}
+
 export function startFlexxusStockJob(env = process.env) {
   const modo = String(env.FLEXXUS_SYNC_MODO ?? "").trim().toLowerCase();
   if (!modo) return null;
@@ -196,10 +208,24 @@ export function startFlexxusStockJob(env = process.env) {
   const aviso = crearAviso({ para: String(env.FLEXXUS_SYNC_AVISAR ?? "").trim() });
 
   // setTimeout al terminar, y no setInterval: nunca hay dos corridas a la vez.
+  let timer = null, proxima = 0, corriendo = false, avisada = false;
+  const programar = (ms) => {
+    clearTimeout(timer);
+    proxima = Date.now() + ms;
+    timer = setTimeout(vuelta, ms);
+    timer.unref?.();
+  };
+  despertador = () => {
+    avisada = true;
+    if (!corriendo && proxima - Date.now() > DEMORA_AVISO) programar(DEMORA_AVISO);
+  };
   const vuelta = async () => {
+    corriendo = true;
+    const porAviso = avisada;
+    avisada = false;
     try {
-      const r = await paso();
-      console.log(`[flexxus stock] (${modo}) ${r.completa ? "completa" : "parcial"}: ${r.leidas} leídos, ` +
+      const r = await paso({ forzarCompleta: porAviso });
+      console.log(`[flexxus stock] (${modo}) ${r.completa ? "completa" : "parcial"}${porAviso ? " por aviso" : ""}: ${r.leidas} leídos, ` +
         `${r.cambiarian} con diferencia, ${r.aplicados} aplicados, ${r.omitidos} omitidos`);
       if (r.noAvisados.length) {
         console.warn(`[flexxus stock] cambiaron sin avisar por fecha: ${r.noAvisados.join(", ")}`);
@@ -210,9 +236,11 @@ export function startFlexxusStockJob(env = process.env) {
       console.error(`[flexxus stock] (${modo}) ${e?.message || e}`);
       await aviso.falla(e?.message || e);
     }
-    setTimeout(vuelta, minutos * MIN).unref?.();
+    corriendo = false;
+    // Si llegaron avisos mientras corría, se vuelve a leer en un minuto.
+    programar(avisada ? DEMORA_AVISO : minutos * MIN);
   };
-  console.log(`[flexxus stock] sincronización en modo ${modo}, cada ${minutos} minutos`);
-  setTimeout(vuelta, MIN).unref?.();
+  console.log(`[flexxus stock] sincronización en modo ${modo}, cada ${minutos} minutos (y al llegar un aviso)`);
+  programar(MIN);
   return { modo, minutos };
 }
