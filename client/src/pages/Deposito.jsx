@@ -19,6 +19,7 @@ import InventarioDeposito from "../components/InventarioDeposito";
 import ProveedoresDeposito from "../components/ProveedoresDeposito";
 import LibroIvaCompras from "../components/LibroIvaCompras";
 import OrdenesCompraDeposito from "../components/OrdenesCompraDeposito";
+import StockDisponibleDeposito from "../components/StockDisponibleDeposito";
 import VentanaRetiroDialog from "../components/VentanaRetiroDialog";
 import { descargarRemitoExcel } from "../utils/descargarRemitoExcel";
 
@@ -52,7 +53,7 @@ function parseDateToMs(raw) {
 const DEP_NAV = [
   { title: "Pedidos", items: [["pedidos", "Pedidos"], ["preparacion", "Preparación"], ["despachos", "Control de despachos"],
     ["trazabilidad", "Trazabilidad"], ["papelera", "Papelera"]] },
-  { title: "Stock", items: [["ingresos", "Ingresos"], ["inventario", "Inventario"], ["movimientos", "Movimientos"],
+  { title: "Stock", items: [["ingresos", "Ingresos"], ["disponible", "Stock disponible"], ["inventario", "Inventario"], ["movimientos", "Movimientos"],
     ["remanentes", "Remanentes"], ["devoluciones", "Devoluciones"]] },
   { title: "Compras", items: [["ordenesCompra", "Órdenes de compra"], ["proveedores", "Proveedores"], ["libroIva", "Libro IVA compras"]] },
 ];
@@ -65,6 +66,7 @@ const DEP_ICONS = {
   ingresos:     ["M3 7h11v9H3zM14 10h4l3 3v3h-7z", "M7 20a2 2 0 1 1 0-4 2 2 0 0 1 0 4M17 20a2 2 0 1 1 0-4 2 2 0 0 1 0 4"],
   inventario:   ["M21 8 12 3 3 8v8l9 5 9-5Z", "M3 8l9 5 9-5M12 13v8"],
   movimientos:  ["M4 8h13l-3-3M20 16H7l3 3"],
+  disponible:   ["M4 6h16M4 12h10M4 18h6", "M17 15l2 2 3-4"],
   remanentes:   ["M4 20V10M10 20V4M16 20v-7M22 20H2"],
   devoluciones: ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 4v4h4"],
   proveedores:  ["M3 21h18M5 21V8l7-4 7 4v13", "M9 21v-6h6v6"],
@@ -1996,6 +1998,13 @@ export default function Deposito() {
       {activeView === "proveedores" && (
         <div style={{ marginTop: 16 }}>
           <ProveedoresDeposito />
+        </div>
+      )}
+
+      {/* ===== STOCK DISPONIBLE ===== */}
+      {activeView === "disponible" && (
+        <div style={{ marginTop: 16 }}>
+          <StockDisponibleDeposito />
         </div>
       )}
 

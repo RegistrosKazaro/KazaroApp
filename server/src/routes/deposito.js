@@ -39,6 +39,7 @@ import * as inventarios from "../inventarios.js";
 import * as proveedores from "../proveedores.js";
 import * as facturasCompra from "../facturasCompra.js";
 import * as ordenesCompra from "../ordenesCompra.js";
+import { stockDisponible, pedidosDeInsumo } from "../stockDisponible.js";
 import { ensureVentanaRetiro, leerVentana, diasEntre, hoyAr, textoVentana } from "../ventanaRetiro.js";
 import { diaAr } from "../utils/fechas.js";
 
@@ -1582,6 +1583,13 @@ router.post("/ordenes-compra", mustWarehouse, (req, res) =>
 router.post("/ordenes-compra/:id/:accion", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => ordenesCompra.terminarOrden(db, {
     empresaId: getEmpresaId(req), ordenId: req.params.id, accion: req.params.accion, motivo: req.body?.motivo, usuario: quien(req) })));
+
+// Parte 5: stock disponible (real − lo pedido que todavía no salió).
+router.get("/stock-disponible", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => ({ rows: stockDisponible(db, { empresaId: getEmpresaId(req) }) })));
+router.get("/stock-disponible/:productoId", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => ({ rows: pedidosDeInsumo(db, { empresaId: getEmpresaId(req), productoId: req.params.productoId })
+    .map((r) => ({ ...r, numero: pad7(r.pedidoId), servicio: r.servicioId ? getServiceNameById(String(r.servicioId)) || `Servicio ${r.servicioId}` : null })) })));
 
 // Parte 3e: libro IVA compras del mes.
 router.get("/libro-iva-compras", mustWarehouse, (req, res) =>
