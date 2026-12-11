@@ -129,8 +129,9 @@ export default function DevolucionesDeposito() {
     !item.retornable && Number(item.preguntaEstado) > 0 && A_REMANENTES.has(estadoDe(item));
 
   const sumar = (filtro) => elegidos.filter(filtro).reduce((a, x) => a + x.cantidad, 0);
-  const uRetornables = sumar((x) => x.item.retornable);
-  const uUsados = sumar((x) => !x.item.retornable && volvioUsado(x.item));
+  const uRetornables = sumar((x) => x.item.retornable && !x.item.computaSiempre);
+  const uContenedores = sumar((x) => x.item.retornable && x.item.computaSiempre);
+  const uUsados = sumar((x) => !x.item.retornable && volvioUsado(x.item)) + uContenedores;
   const uDescuentan = sumar((x) => !x.item.retornable && !volvioUsado(x.item));
   const uRemanentes = sumar((x) => vaARemanentes(x.item));
 
@@ -240,7 +241,8 @@ export default function DevolucionesDeposito() {
               {hecho.devueltos.map((x) => (
                 <li key={x.productoId}>
                   {formatNumber(x.cantidad)} {x.nombre} — volvió al stock y{" "}
-                  {x.retornable ? "NO se le cobra: queda como equipamiento prestado"
+                  {x.computaSiempre ? "se le cobra igual: es un contenedor y se usó"
+                    : x.retornable ? "NO se le cobra: queda como equipamiento prestado"
                     : x.usado ? "se le cobra igual, porque volvió abierto o usado"
                     : "se le descuenta al servicio"}
                 </li>
@@ -291,8 +293,10 @@ export default function DevolucionesDeposito() {
                             <div className="dev-sub">
                               {it.codigo ? `Cód. ${it.codigo}` : "Sin código"}
                               {it.retornable && (
-                                <span className="dev-chip" title="Es equipamiento que se presta: lo que vuelve entra al stock y no se le cobra al servicio">
-                                  va y vuelve: lo que vuelve no se cobra
+                                <span className="dev-chip" title={it.computaSiempre
+                                  ? "Contenedor: vuelve al stock pero se le cobra igual al servicio, porque lo usó"
+                                  : "Es equipamiento que se presta: lo que vuelve entra al stock y no se le cobra al servicio"}>
+                                  {it.computaSiempre ? "contenedor: se cobra aunque vuelva" : "va y vuelve: lo que vuelve no se cobra"}
                                 </span>
                               )}
                             </div>
@@ -391,7 +395,7 @@ export default function DevolucionesDeposito() {
                   <tr key={u.id}>
                     <td>
                       <div className="dev-nombre">{u.insumo}</div>
-                      {u.tipo === "retornable" && <span className="dev-chip">va y vuelve: no se cobró</span>}
+                      {u.tipo === "retornable" && <span className="dev-chip">va y vuelve</span>}
                       {u.tipo === "usado" && <span className="dev-chip">volvió abierto</span>}
                     </td>
                     <td className="deposito-td--numeric" data-rotulo="Cantidad">{formatNumber(u.cantidad)}</td>

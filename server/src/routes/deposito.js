@@ -1340,9 +1340,10 @@ function lineasDevolubles(pedidoId) {
   const yaDevuelto = new Map(dev.map((d) => [String(d.pid), Number(d.devuelto || 0)]));
 
   const marcas = new Map(
-    db.prepare(`SELECT ProductID AS id, COALESCE(retornable, 0) AS r,
-                       COALESCE(pregunta_estado, 0) AS pe FROM Productos`).all()
-      .map((p) => [String(p.id), { retornable: Number(p.r) === 1, preguntaEstado: Number(p.pe) || 0 }])
+    db.prepare(`SELECT p.ProductID AS id, COALESCE(p.retornable, 0) AS r, COALESCE(p.pregunta_estado, 0) AS pe,
+                       (p.computa_siempre_desde IS NOT NULL AND datetime(x.Fecha) >= datetime(p.computa_siempre_desde)) AS cs
+                  FROM Productos p LEFT JOIN Pedidos x ON x.PedidoID = ?`).all(pedidoId)
+      .map((p) => [String(p.id), { retornable: Number(p.r) === 1, preguntaEstado: Number(p.pe) || 0, computaSiempre: Number(p.cs) === 1 }])
   );
 
   return items.map((it) => {
@@ -1359,6 +1360,8 @@ function lineasDevolubles(pedidoId) {
       devuelto,
       disponible: Math.max(0, entregado - devuelto),
       retornable: marca.retornable === true,
+      // Contenedor de un pedido desde su fecha: vuelve al stock pero se cobra igual.
+      computaSiempre: marca.retornable === true && marca.computaSiempre === true,
       // 0 = no se pregunta, 1 = líquido ("¿cuánto queda?"),
       // 2 = herramienta ("¿en qué estado volvió?").
       // A un "va y vuelve" no se le pregunta nada: ya se sabe que se usó.
@@ -1823,7 +1826,7 @@ router.post("/devoluciones", mustWarehouse, (req, res) => {
       remito: String(id).padStart(7, "0"),
       devueltos: hecho.map((h) => ({
         productoId: h.productoId, nombre: h.nombre, cantidad: h.cantidad,
-        retornable: h.retornable, usado: h.usado === true, stockNuevo: h.stockNuevo,
+        retornable: h.retornable, computaSiempre: h.computaSiempre === true, usado: h.usado === true, stockNuevo: h.stockNuevo,
         aRemanente: h.aRemanente === true, remanenteNuevo: h.remanenteNuevo,
       })),
       unidadesDescontadas: unidades(descuentan),

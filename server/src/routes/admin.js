@@ -660,6 +660,12 @@ router.post("/products", mustBeAdmin, (req, res) => {
       cols.push('"codigo_barra"');
       vals.push(String(req.body.codigoBarra ?? "").trim() || null);
     }
+    if (req.body?.retornable !== undefined && prodCols.includes("retornable")) {
+      cols.push('"retornable"'); vals.push(req.body.retornable ? 1 : 0);
+    }
+    if (req.body?.retornable && req.body?.computaSiempre && prodCols.includes("computa_siempre_desde")) {
+      cols.push('"computa_siempre_desde"'); vals.push(new Date().toISOString().slice(0, 19).replace("T", " "));
+    }
     let marcaUnidad;
     try { marcaUnidad = asignacionMarcaUnidad(db, { empresaId: req.user?.empresaId ?? 1, body: req.body }); }
     catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
@@ -739,6 +745,13 @@ router.put("/products/:id", mustBeAdmin, (req, res) => {
     // se le descuenta el consumo al servicio, porque lo usó igual.
     if (req.body?.retornable !== undefined && prodCols.includes("retornable")) {
       sets.push(`"retornable" = ?`); vals.push(req.body.retornable ? 1 : 0);
+    }
+    // Contenedor: se computa aunque vuelva, sólo para pedidos desde que se marca
+    // (lo ya hecho no cambia). Desmarcar lo vuelve a "sólo lo que no vuelve".
+    if (req.body?.computaSiempre !== undefined && prodCols.includes("computa_siempre_desde")) {
+      const marcar = !!req.body.computaSiempre && req.body.retornable !== false;
+      sets.push(`"computa_siempre_desde" = CASE WHEN ? THEN COALESCE("computa_siempre_desde", datetime('now')) ELSE NULL END`);
+      vals.push(marcar ? 1 : 0);
     }
     if (req.body?.codigoBarra !== undefined && prodCols.includes("codigo_barra")){
       sets.push(`"codigo_barra" = ?`);

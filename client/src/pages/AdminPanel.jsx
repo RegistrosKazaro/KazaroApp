@@ -251,6 +251,7 @@ const onEdit = async (row) => {
       codigoBarra: data?.codigoBarra ?? prev.codigoBarra ?? "",
       catId,
       retornable: Number(data?.retornable ?? 0) === 1,
+      computaSiempre: !!data?.computaSiempreDesde,
       marcaId: data?.marcaId != null ? String(data.marcaId) : "",
       unidadId: data?.unidadId != null ? String(data.unidadId) : "",
     }));
@@ -282,6 +283,8 @@ const onEdit = async (row) => {
     codigoBarra: String(draft.codigoBarra || "").trim(),
     imageUrl: draft.imageUrl === "" || draft.imageUrl === null ? null : String(draft.imageUrl).trim(),
     retornable: !!draft.retornable,
+    // undefined = no se llegó a leer del servidor: no tocarlo.
+    computaSiempre: draft.computaSiempre === undefined ? undefined : !!draft.retornable && !!draft.computaSiempre,
     marcaId: draft.marcaId || null,
     unidadId: draft.unidadId || null,
   };
@@ -734,6 +737,19 @@ const onEdit = async (row) => {
                 <small>Se presta: lo que vuelve entra al stock y no se le cobra al servicio. Sólo se cobra lo que no vuelve.</small>
               </span>
             </label>
+            {draft.retornable && (
+              <label className="prod-retornable">
+                <input
+                  type="checkbox"
+                  checked={!!draft.computaSiempre}
+                  onChange={(e) => setDraft((d) => ({ ...d, computaSiempre: e.target.checked }))}
+                />
+                <span>
+                  Se computa aunque vuelva (tacho, cesto, contenedor)
+                  <small>Se usó: se le cobra al servicio aunque vuelva al stock. Rige para los pedidos desde que se marca; lo anterior no cambia.</small>
+                </span>
+              </label>
+            )}
             <label>
               <span>Categoría</span>
               <select

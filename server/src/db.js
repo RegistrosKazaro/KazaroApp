@@ -1658,6 +1658,18 @@ function ensureDevolucionesViews() {
     // quedan sin crear. Pasó el 13/10/2026 con v_equipamiento_prestado:
     // producción se quedó sin v_pedido_items_neto ni v_pedidos_neto, que son
     // las que usan los informes y los totales de los pedidos.
+    // Contenedores (tachos, cestos): se computan aunque vuelvan, porque se
+    // usaron. Cambia el criterio del 13/10 SÓLO para esos insumos y sólo para
+    // pedidos desde la fecha guardada: lo ya cerrado no se toca. Decidido con
+    // el usuario el 11/12/2026; los otros "va y vuelve" (palas, baldes, carros)
+    // siguen igual: se computa lo que no volvió.
+    if (!tinfo("Productos").some((c) => c.name.toLowerCase() === "computa_siempre_desde")) {
+      db.exec(`ALTER TABLE Productos ADD COLUMN computa_siempre_desde TEXT DEFAULT NULL`);
+      db.prepare(`UPDATE Productos SET computa_siempre_desde = '2026-12-11 03:00:00'
+        WHERE empresa_id = 1 AND retornable = 1
+          AND TRIM(Code) IN ('01053','01721','100000469','100000468','01958','01981','01187','229','231')`).run();
+    }
+
     for (const v of ["v_pedidos_neto", "v_pedido_items_neto",
                      "v_equipamiento_prestado", "v_devoluciones_aprobadas"]) {
       db.exec(`DROP VIEW IF EXISTS ${v};`);
@@ -1684,11 +1696,20 @@ function ensureDevolucionesViews() {
     // Decidido con el usuario el 13/10/2026.
     db.exec(`
       CREATE VIEW v_equipamiento_prestado AS
-        SELECT pedido_id, producto_id, COALESCE(SUM(cantidad),0) AS prestado
-        FROM devoluciones
-        WHERE LOWER(COALESCE(estado,'')) = 'aprobada'
-          AND LOWER(COALESCE(tipo,'')) = 'retornable'
-        GROUP BY pedido_id, producto_id;
+        SELECT d.pedido_id, d.producto_id,
+               -- Lo que volvió físicamente.
+               COALESCE(SUM(d.cantidad),0) AS prestado,
+               -- De eso, lo que NO se cobra. Un contenedor de un pedido desde
+               -- su fecha volvió igual, pero se computa: acá queda en 0.
+               CASE WHEN MAX(p.computa_siempre_desde) IS NOT NULL
+                         AND datetime(MAX(x.Fecha)) >= datetime(MAX(p.computa_siempre_desde))
+                    THEN 0 ELSE COALESCE(SUM(d.cantidad),0) END AS prestado_sin_cargo
+        FROM devoluciones d
+        LEFT JOIN Productos p ON p.ProductID = d.producto_id
+        LEFT JOIN Pedidos x ON x.PedidoID = d.pedido_id
+        WHERE LOWER(COALESCE(d.estado,'')) = 'aprobada'
+          AND LOWER(COALESCE(d.tipo,'')) = 'retornable'
+        GROUP BY d.pedido_id, d.producto_id;
     `);
 
     // Un ítem por (pedido, producto) con la cantidad y el subtotal ya netos.
@@ -1712,19 +1733,19 @@ function ensureDevolucionesViews() {
           MAX(0, COALESCE(SUM(i.Cantidad),0) - COALESCE(SUM(i.cantidad_pendiente),0) - COALESCE(MAX(d.devuelto),0)) AS Cantidad,
           -- De esas unidades, cuántas son equipamiento que volvió.
           MIN(
-            COALESCE(MAX(r.prestado),0),
+            COALESCE(MAX(r.prestado_sin_cargo),0),
             MAX(0, COALESCE(SUM(i.Cantidad),0) - COALESCE(SUM(i.cantidad_pendiente),0) - COALESCE(MAX(d.devuelto),0))
           ) AS Prestado,
           -- Plata del equipamiento prestado. Se informa aparte y NO es consumo.
           MIN(
-            COALESCE(MAX(r.prestado),0),
+            COALESCE(MAX(r.prestado_sin_cargo),0),
             MAX(0, COALESCE(SUM(i.Cantidad),0) - COALESCE(SUM(i.cantidad_pendiente),0) - COALESCE(MAX(d.devuelto),0))
           ) * COALESCE(MAX(i.Precio),0) AS MontoPrestado,
           -- Lo que de verdad se gastó: las unidades usadas menos el
           -- equipamiento que volvió, por el precio.
           MAX(0,
             MAX(0, COALESCE(SUM(i.Cantidad),0) - COALESCE(SUM(i.cantidad_pendiente),0) - COALESCE(MAX(d.devuelto),0))
-            - COALESCE(MAX(r.prestado),0)
+            - COALESCE(MAX(r.prestado_sin_cargo),0)
           ) * COALESCE(MAX(i.Precio),0) AS Subtotal
         FROM PedidoItems i
         LEFT JOIN v_devoluciones_aprobadas d
@@ -3554,6 +3575,7 @@ export function adminGetProductById(id, empresaId) {
       ${prodCols.includes("retornable") ? ", COALESCE(p.retornable, 0) AS retornable" : ""}
       ${prodCols.includes("codigo_barra") ? ", p.codigo_barra AS codigoBarra" : ""}
       ${prodCols.includes("marca_id") ? ", p.marca_id AS marcaId, p.unidad_id AS unidadId" : ""}
+      ${prodCols.includes("computa_siempre_desde") ? ", p.computa_siempre_desde AS computaSiempreDesde" : ""}
     FROM ${products} p
     WHERE (CAST(p.${prodId} AS TEXT) = CAST(@id AS TEXT) OR rowid = @id) ${empresaFilter}
     LIMIT 1
