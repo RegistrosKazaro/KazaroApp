@@ -96,6 +96,20 @@ export default function CuentaProveedor({ ficha, onVolver }) {
     } catch (e) { setErr(errorDe(e)); } finally { setGuardando(false); }
   };
 
+  // La pestaña se abre antes de pedir el PDF: si se abre después, el navegador la bloquea.
+  const imprimir = async (m) => {
+    setErr("");
+    const ventana = window.open("", "_blank");
+    try {
+      const { data } = await api.get(`/deposito/proveedores/${ficha.id}/pagos/${m.id}/pdf`, { responseType: "blob" });
+      const url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+      if (ventana) ventana.location.href = url; else window.open(url, "_blank");
+    } catch (e) {
+      ventana?.close();
+      setErr(errorDe(e));
+    }
+  };
+
   const anular = async (m) => {
     const motivo = window.prompt(`¿Por qué se anula el pago ${m.numero}? La deuda vuelve a quedar como antes del pago.`);
     if (motivo == null) return;
@@ -296,7 +310,10 @@ export default function CuentaProveedor({ ficha, onVolver }) {
                   <td className="deposito-td--numeric">{m.debe ? formatMoney(m.debe) : ""}</td>
                   <td className="deposito-td--numeric">{m.haber ? formatMoney(m.haber) : ""}</td>
                   <td className="deposito-td--numeric">{formatMoney(m.saldo)}</td>
-                  <td>{m.tipo === "OP" && <button type="button" className="pill pill--ghost" onClick={() => anular(m)}>Anular</button>}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    {m.tipo === "OP" && <button type="button" className="pill pill--ghost" onClick={() => imprimir(m)}>Imprimir</button>}{" "}
+                    {m.tipo === "OP" && <button type="button" className="pill pill--ghost" onClick={() => anular(m)}>Anular</button>}
+                  </td>
                 </tr>
               ))}
             </tbody>

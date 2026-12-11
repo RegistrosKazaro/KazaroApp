@@ -286,6 +286,31 @@ export function anularPago(db, { empresaId, proveedorId, pagoId, motivo, usuario
   return { id: p.id, numero: numeroPago(p.numero) };
 }
 
+/** Todo lo que va impreso en la orden de pago: proveedor, comprobantes que cancela y medios. */
+export function detallePago(db, { empresaId, proveedorId, pagoId }) {
+  const p = db.prepare(`SELECT * FROM pagos_proveedor WHERE id = ? AND empresa_id = ? AND proveedor_id = ?`)
+    .get(Number(pagoId), Number(empresaId), Number(proveedorId));
+  if (!p) throw falla(404, "Pago no encontrado.");
+  const prov = db.prepare(`SELECT razon_social AS razonSocial, cuit, condicion_iva AS condicionIva FROM proveedores WHERE id = ?`).get(p.proveedor_id);
+  const empresa = db.prepare(`SELECT nombre FROM Empresas WHERE EmpresaID = ?`).get(Number(empresaId))?.nombre ?? "";
+  const imputaciones = db.prepare(`
+    SELECT f.tipo, f.letra, f.punto_venta, f.numero, f.fecha, f.total, i.importe
+      FROM pago_imputaciones i JOIN facturas_compra f ON f.id = i.factura_id
+     WHERE i.pago_id = ? ORDER BY f.fecha, f.id`).all(p.id)
+    .map((x) => ({ tipoNombre: TIPOS[x.tipo] ?? x.tipo, numero: numeroComprobante(x.letra, x.punto_venta, x.numero),
+      fecha: x.fecha, total: x.total, importe: x.importe }));
+  let medios = [];
+  try { medios = JSON.parse(p.medios || "[]"); } catch { /* medios ilegibles: la orden sale sin el detalle */ }
+  const imputado = imputaciones.reduce((t, x) => t + centavos(x.importe), 0);
+  return {
+    empresa, proveedor: { ...prov, condicionNombre: CONDICIONES_IVA.find((c) => c.codigo === Number(prov?.condicionIva))?.nombre ?? "" },
+    numero: numeroPago(p.numero), fecha: p.fecha, total: p.total, observaciones: p.observaciones, usuario: p.usuario,
+    anulado: p.anulado_at ? { motivo: p.motivo_anulacion, por: p.anulado_por } : null,
+    imputaciones, aCuenta: pesos(centavos(p.total) - imputado),
+    medios: medios.map((m) => ({ ...m, medioNombre: MEDIOS_PAGO[m.medio] ?? m.medio })),
+  };
+}
+
 const textoMedios = (json) => {
   try {
     return JSON.parse(json || "[]").map((m) => [MEDIOS_PAGO[m.medio] ?? m.medio, m.banco, m.numero && `N° ${m.numero}`,
