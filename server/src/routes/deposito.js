@@ -38,7 +38,7 @@ import * as ingresos from "../ingresos.js"
 import * as inventarios from "../inventarios.js";
 import * as proveedores from "../proveedores.js";
 import * as facturasCompra from "../facturasCompra.js";
-import { ordenPagoPdfBuffer } from "../utils/ordenPagoPdf.js";
+import { ordenPagoPdfBuffer, ordenCompraPdfBuffer } from "../utils/ordenesPdf.js";
 import * as ordenesCompra from "../ordenesCompra.js";
 import { stockDisponible, pedidosDeInsumo } from "../stockDisponible.js";
 import * as marcasUnidades from "../marcasUnidades.js";
@@ -1527,6 +1527,20 @@ router.get("/movimientos/:clave", mustWarehouse, (req, res) => {
    /* ========================= Toma de inventario =========================
    Como en Flexxus: se abre, se carga lo contado y al cerrar se ajustan las
    diferencias. La lógica está en ../inventarios.js.                        */
+// Orden de pago / de compra impresa. `armar` devuelve el PDF; su detalle trae empresa y número.
+async function enviarPdf(res, armar) {
+  try {
+    const buffer = await armar();
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", "inline");
+    return res.send(buffer);
+  } catch (e) {
+    if (e?.status) return res.status(e.status).json({ error: e.message });
+    console.error("[deposito] PDF:", e);
+    return res.status(500).json({ error: "No se pudo generar el PDF." });
+  }
+}
+
 function inventarioResponde(res, hacer) {
   try {
     res.json(hacer());
@@ -1579,6 +1593,11 @@ router.post("/proveedores/:id/notas", mustWarehouse, (req, res) =>
 router.get("/ordenes-compra", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => ({ rows: ordenesCompra.listarOrdenes(db, {
     empresaId: getEmpresaId(req), estado: req.query?.estado || null, proveedorId: req.query?.proveedorId || null }) })));
+router.get("/ordenes-compra/:id/pdf", mustWarehouse, (req, res) =>
+  enviarPdf(res, () => ordenCompraPdfBuffer({
+    ...ordenesCompra.detalleOrden(db, { empresaId: getEmpresaId(req), ordenId: req.params.id }),
+    empresa: db.prepare(`SELECT nombre FROM Empresas WHERE EmpresaID = ?`).get(getEmpresaId(req))?.nombre ?? "",
+  })));
 router.get("/ordenes-compra/:id", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => ordenesCompra.detalleOrden(db, { empresaId: getEmpresaId(req), ordenId: req.params.id })));
 router.post("/ordenes-compra", mustWarehouse, (req, res) =>
@@ -1613,19 +1632,8 @@ router.post("/proveedores/:id/pagos", mustWarehouse, (req, res) =>
     empresaId: getEmpresaId(req), proveedorId: req.params.id, fecha: req.body?.fecha, medios: req.body?.medios,
     imputaciones: req.body?.imputaciones, observaciones: req.body?.observaciones, usuario: quien(req),
   })));
-router.get("/proveedores/:id/pagos/:pagoId/pdf", mustWarehouse, async (req, res) => {
-  try {
-    const op = facturasCompra.detallePago(db, { empresaId: getEmpresaId(req), proveedorId: req.params.id, pagoId: req.params.pagoId });
-    const buffer = await ordenPagoPdfBuffer(op);
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename="${op.numero.replace(/\s+/g, "_")}.pdf"`);
-    return res.send(buffer);
-  } catch (e) {
-    if (e?.status) return res.status(e.status).json({ error: e.message });
-    console.error("[deposito] PDF orden de pago:", e);
-    return res.status(500).json({ error: "No se pudo generar la orden de pago." });
-  }
-});
+router.get("/proveedores/:id/pagos/:pagoId/pdf", mustWarehouse, (req, res) =>
+  enviarPdf(res, () => ordenPagoPdfBuffer(facturasCompra.detallePago(db, { empresaId: getEmpresaId(req), proveedorId: req.params.id, pagoId: req.params.pagoId }))));
 router.post("/proveedores/:id/pagos/:pagoId/anular", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => facturasCompra.anularPago(db, {
     empresaId: getEmpresaId(req), proveedorId: req.params.id, pagoId: req.params.pagoId, motivo: req.body?.motivo, usuario: quien(req),

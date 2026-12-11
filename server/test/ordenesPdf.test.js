@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { ordenPagoPdfBuffer } from "../src/utils/ordenPagoPdf.js";
+import { ordenPagoPdfBuffer } from "../src/utils/ordenesPdf.js";
 import * as fc from "../src/facturasCompra.js";
 
 test("orden de pago: detalle con lo que cancela, lo que queda a cuenta y el PDF", async () => {
@@ -27,4 +27,15 @@ test("orden de pago: detalle con lo que cancela, lo que queda a cuenta y el PDF"
 
   const pdf = await ordenPagoPdfBuffer(op);
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+});
+
+test("orden de compra: PDF con y sin precios pactados", async () => {
+  const { ordenCompraPdfBuffer } = await import("../src/utils/ordenesPdf.js");
+  const base = { empresa: "Kazaro", numero: "OC 00000003", fecha: "2026-12-11", entregaEstimada: "2026-12-18", proveedor: "Prov SA",
+    cuit: "30711112223", estado: "abierta", observaciones: null, usuario: "deposito" };
+  const conPrecio = await ordenCompraPdfBuffer({ ...base, totalEstimado: 2000,
+    items: [{ codigo: "01", nombre: "Lavandina", cantidad: 10, precioUnitario: 200 }, { codigo: "02", nombre: "Bolsas", cantidad: 5, precioUnitario: null }] });
+  const sinPrecio = await ordenCompraPdfBuffer({ ...base, estado: "anulada", motivoCierre: "error", totalEstimado: null,
+    items: [{ codigo: "02", nombre: "Bolsas", cantidad: 5, precioUnitario: null }] });
+  for (const b of [conPrecio, sinPrecio]) assert.equal(b.subarray(0, 4).toString(), "%PDF");
 });

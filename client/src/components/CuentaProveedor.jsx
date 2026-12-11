@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { formatMoney } from "../utils/format";
 import DatosComprobante from "./DatosComprobante";
+import { abrirPdf } from "../utils/abrirPdf";
 import { cent, comprobanteParaEnviar, comprobanteVacio, sumaComprobante } from "../utils/comprobanteCompra";
 
 // Día de Córdoba: con toISOString, después de las 21 hs la fecha salía de mañana.
@@ -96,18 +97,9 @@ export default function CuentaProveedor({ ficha, onVolver }) {
     } catch (e) { setErr(errorDe(e)); } finally { setGuardando(false); }
   };
 
-  // La pestaña se abre antes de pedir el PDF: si se abre después, el navegador la bloquea.
-  const imprimir = async (m) => {
+  const imprimir = (m) => {
     setErr("");
-    const ventana = window.open("", "_blank");
-    try {
-      const { data } = await api.get(`/deposito/proveedores/${ficha.id}/pagos/${m.id}/pdf`, { responseType: "blob" });
-      const url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
-      if (ventana) ventana.location.href = url; else window.open(url, "_blank");
-    } catch (e) {
-      ventana?.close();
-      setErr(errorDe(e));
-    }
+    abrirPdf(`/deposito/proveedores/${ficha.id}/pagos/${m.id}/pdf`).catch((e) => setErr(errorDe(e)));
   };
 
   const anular = async (m) => {

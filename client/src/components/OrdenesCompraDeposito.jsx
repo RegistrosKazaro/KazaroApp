@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { formatMoney, formatNumber } from "../utils/format";
 import BuscadorInsumos from "./BuscadorInsumos";
+import { abrirPdf } from "../utils/abrirPdf";
 
 const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Cordoba" });
 const errorDe = (e) => e?.response?.data?.error || e?.message || "No se pudo completar la operación";
@@ -161,6 +162,8 @@ function DetalleOrden({ id, onVolver, onCambio }) {
         <h2 className="deposito-title">Orden {o.numero}</h2>
         <div className="deposito-header-actions">
           <button type="button" className="pill pill--ghost" onClick={onVolver}>Volver</button>
+          <button type="button" className="pill pill--ghost"
+            onClick={() => { setErr(""); abrirPdf(`/deposito/ordenes-compra/${id}/pdf`).catch((e) => setErr(errorDe(e))); }}>Imprimir</button>
           {o.estado === "abierta" && (o.remitos.length === 0
             ? <button type="button" className="pill pill--ghost" style={{ color: "#b91c1c" }} onClick={() => terminar("anular")}>Anular</button>
             : <button type="button" className="pill pill--ghost" onClick={() => terminar("cerrar")}>Cerrar sin esperar el resto</button>)}
