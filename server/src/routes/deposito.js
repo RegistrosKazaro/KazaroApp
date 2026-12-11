@@ -40,6 +40,7 @@ import * as proveedores from "../proveedores.js";
 import * as facturasCompra from "../facturasCompra.js";
 import * as ordenesCompra from "../ordenesCompra.js";
 import { stockDisponible, pedidosDeInsumo } from "../stockDisponible.js";
+import * as marcasUnidades from "../marcasUnidades.js";
 import { ensureVentanaRetiro, leerVentana, diasEntre, hoyAr, textoVentana } from "../ventanaRetiro.js";
 import { diaAr } from "../utils/fechas.js";
 
@@ -1590,6 +1591,14 @@ router.get("/stock-disponible", mustWarehouse, (req, res) =>
 router.get("/stock-disponible/:productoId", mustWarehouse, (req, res) =>
   inventarioResponde(res, () => ({ rows: pedidosDeInsumo(db, { empresaId: getEmpresaId(req), productoId: req.params.productoId })
     .map((r) => ({ ...r, numero: pad7(r.pedidoId), servicio: r.servicioId ? getServiceNameById(String(r.servicioId)) || `Servicio ${r.servicioId}` : null })) })));
+
+// Parte 6: marcas y unidades de medida (:tipo = marcas | unidades, se valida adentro).
+router.get("/catalogos/:tipo", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => ({ rows: marcasUnidades.listar(db, { empresaId: getEmpresaId(req), tipo: req.params.tipo }) })));
+router.post("/catalogos/:tipo", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => marcasUnidades.crear(db, { empresaId: getEmpresaId(req), tipo: req.params.tipo, body: req.body })));
+router.put("/catalogos/:tipo/:id", mustWarehouse, (req, res) =>
+  inventarioResponde(res, () => marcasUnidades.editar(db, { empresaId: getEmpresaId(req), tipo: req.params.tipo, id: req.params.id, body: req.body })));
 
 // Parte 3e: libro IVA compras del mes.
 router.get("/libro-iva-compras", mustWarehouse, (req, res) =>

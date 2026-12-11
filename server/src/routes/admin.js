@@ -64,6 +64,7 @@ import { normalizeCode } from "../integrations/flexxusCore.js";
 import { ajustesPorProducto, corteUtc } from "../integrations/flexxusCargados.js";
 import * as codigosBarra from "../integrations/flexxusCodigosBarra.js";
 import { leerExcelFlexxus } from "../integrations/flexxusExcel.js";
+import { asignacion as asignacionMarcaUnidad } from "../marcasUnidades.js";
 import { motivoParaFrenar } from "../utils/flexxusStockJob.js";
 import { readAppProducts, applyStockSync, buildSyncReport, leerStock, stockEntero } from "../integrations/flexxus.js";
 
@@ -659,6 +660,10 @@ router.post("/products", mustBeAdmin, (req, res) => {
       cols.push('"codigo_barra"');
       vals.push(String(req.body.codigoBarra ?? "").trim() || null);
     }
+    let marcaUnidad;
+    try { marcaUnidad = asignacionMarcaUnidad(db, { empresaId: req.user?.empresaId ?? 1, body: req.body }); }
+    catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+    for (const [col, v] of Object.entries(marcaUnidad)) { cols.push(`"${col}"`); vals.push(v); }
     const placeholders = cols.map(() => "?").join(", ");
     const info = db.prepare(`INSERT INTO ${T} (${cols.join(", ")}) VALUES (${placeholders})`).run(...vals);
     res.status(201).json({ ok: true, id: info.lastInsertRowid });
@@ -739,6 +744,10 @@ router.put("/products/:id", mustBeAdmin, (req, res) => {
       sets.push(`"codigo_barra" = ?`);
       vals.push(String(req.body.codigoBarra ?? "").trim() || null);
     }
+    try {
+      const mu = asignacionMarcaUnidad(db, { empresaId, body: req.body, productoId: id });
+      for (const [col, v] of Object.entries(mu)) { sets.push(`"${col}" = ?`); vals.push(v); }
+    } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
     if (req.body?.imageUrl !== undefined) {
       const iu = String(req.body.imageUrl ?? "").trim();
       if (iu && iu !== "undefined" && iu !== "null") {

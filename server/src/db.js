@@ -9,6 +9,7 @@ import { sinAcentosSql, normalizarBusqueda } from "./utils/busqueda.js";
 // Flexxus. Nada se envía todavía: por ahora sólo existen, vacías.
 import { ensureTablas as ensureFlexxusOutbox } from "./integrations/flexxusOutbox.js";
 import { ensureTablas as ensurePicking } from "./picking.js";
+import { ensureMarcasUnidades } from "./marcasUnidades.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -1771,6 +1772,7 @@ function ensureDevolucionesViews() {
   }
 }
 ensureDevolucionesViews();
+try { ensureMarcasUnidades(db); } catch (e) { console.warn("[db] ensureMarcasUnidades:", e?.message || e); }
 
 // Meses de cobertura según el consumo neto de los últimos 90 días (ver /deposito/stock-critico).
 export function stockCritico(empresaId, meses = 2) {
@@ -3551,6 +3553,7 @@ export function adminGetProductById(id, empresaId) {
       ${catExpr}
       ${prodCols.includes("retornable") ? ", COALESCE(p.retornable, 0) AS retornable" : ""}
       ${prodCols.includes("codigo_barra") ? ", p.codigo_barra AS codigoBarra" : ""}
+      ${prodCols.includes("marca_id") ? ", p.marca_id AS marcaId, p.unidad_id AS unidadId" : ""}
     FROM ${products} p
     WHERE (CAST(p.${prodId} AS TEXT) = CAST(@id AS TEXT) OR rowid = @id) ${empresaFilter}
     LIMIT 1

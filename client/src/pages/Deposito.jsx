@@ -20,6 +20,7 @@ import ProveedoresDeposito from "../components/ProveedoresDeposito";
 import LibroIvaCompras from "../components/LibroIvaCompras";
 import OrdenesCompraDeposito from "../components/OrdenesCompraDeposito";
 import StockDisponibleDeposito from "../components/StockDisponibleDeposito";
+import MarcasUnidadesDeposito from "../components/MarcasUnidadesDeposito";
 import VentanaRetiroDialog from "../components/VentanaRetiroDialog";
 import { descargarRemitoExcel } from "../utils/descargarRemitoExcel";
 
@@ -54,7 +55,7 @@ const DEP_NAV = [
   { title: "Pedidos", items: [["pedidos", "Pedidos"], ["preparacion", "Preparación"], ["despachos", "Control de despachos"],
     ["trazabilidad", "Trazabilidad"], ["papelera", "Papelera"]] },
   { title: "Stock", items: [["ingresos", "Ingresos"], ["disponible", "Stock disponible"], ["inventario", "Inventario"], ["movimientos", "Movimientos"],
-    ["remanentes", "Remanentes"], ["devoluciones", "Devoluciones"]] },
+    ["remanentes", "Remanentes"], ["devoluciones", "Devoluciones"], ["marcasUnidades", "Marcas y unidades"]] },
   { title: "Compras", items: [["ordenesCompra", "Órdenes de compra"], ["proveedores", "Proveedores"], ["libroIva", "Libro IVA compras"]] },
 ];
 const DEP_ICONS = {
@@ -67,6 +68,7 @@ const DEP_ICONS = {
   inventario:   ["M21 8 12 3 3 8v8l9 5 9-5Z", "M3 8l9 5 9-5M12 13v8"],
   movimientos:  ["M4 8h13l-3-3M20 16H7l3 3"],
   disponible:   ["M4 6h16M4 12h10M4 18h6", "M17 15l2 2 3-4"],
+  marcasUnidades: ["M3 12V4h8l10 10-8 8z", "M7 8h.01"],
   remanentes:   ["M4 20V10M10 20V4M16 20v-7M22 20H2"],
   devoluciones: ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 4v4h4"],
   proveedores:  ["M3 21h18M5 21V8l7-4 7 4v13", "M9 21v-6h6v6"],
@@ -1998,6 +2000,13 @@ export default function Deposito() {
       {activeView === "proveedores" && (
         <div style={{ marginTop: 16 }}>
           <ProveedoresDeposito />
+        </div>
+      )}
+
+      {/* ===== MARCAS Y UNIDADES ===== */}
+      {activeView === "marcasUnidades" && (
+        <div style={{ marginTop: 16 }}>
+          <MarcasUnidadesDeposito />
         </div>
       )}
 

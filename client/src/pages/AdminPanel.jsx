@@ -69,7 +69,15 @@ function ProductsSection() {
     catId: "",
     imageUrl: "",
     retornable: false,
+    marcaId: "",
+    unidadId: "",
   });
+  // Marcas y unidades de medida (parte 6): se cargan una vez para los selectores.
+  const [catalogos, setCatalogos] = useState({ marcas: [], unidades: [] });
+  useEffect(() => {
+    Promise.all(["marcas", "unidades"].map((t) => api.get(`/deposito/catalogos/${t}`).then(({ data }) => data?.rows ?? []).catch(() => [])))
+      .then(([marcas, unidades]) => setCatalogos({ marcas, unidades }));
+  }, []);
   const [catTouched, setCatTouched] = useState(false);
   const [editingLoading, setEditingLoading] = useState(false);
   const nameRef = useRef(null);
@@ -181,6 +189,8 @@ function ProductsSection() {
     codigoBarra:"",
     catId: "",
     retornable: false,
+    marcaId: "",
+    unidadId: "",
   });
   setTimeout(() => nameRef.current?.focus(), 0);
 };
@@ -204,6 +214,8 @@ const onEdit = async (row) => {
     codigoBarra: row.codigoBarra ?? "",
     catId: "",
     retornable: Number(row.retornable ?? 0) === 1,
+    marcaId: "",
+    unidadId: "",
   });
 
   setRoleVisibility(["supervisor", "administrativo"]);
@@ -239,6 +251,8 @@ const onEdit = async (row) => {
       codigoBarra: data?.codigoBarra ?? prev.codigoBarra ?? "",
       catId,
       retornable: Number(data?.retornable ?? 0) === 1,
+      marcaId: data?.marcaId != null ? String(data.marcaId) : "",
+      unidadId: data?.unidadId != null ? String(data.unidadId) : "",
     }));
   } catch (e) {
     setErr(e?.response?.data?.error || e.message || "No se pudo cargar el producto completo");
@@ -251,7 +265,7 @@ const onEdit = async (row) => {
   const onCancel = () => {
     setEditingId(null);
     setCatTouched(false);
-    setDraft({ name: "", price: "", stock: "", code: "", codigoBarra: "", catId: "", imageUrl: "", retornable: false });
+    setDraft({ name: "", price: "", stock: "", code: "", codigoBarra: "", catId: "", imageUrl: "", retornable: false, marcaId: "", unidadId: "" });
     setStatusMsg("");
     setErr("");
   };
@@ -268,6 +282,8 @@ const onEdit = async (row) => {
     codigoBarra: String(draft.codigoBarra || "").trim(),
     imageUrl: draft.imageUrl === "" || draft.imageUrl === null ? null : String(draft.imageUrl).trim(),
     retornable: !!draft.retornable,
+    marcaId: draft.marcaId || null,
+    unidadId: draft.unidadId || null,
   };
 
   if (!payload.name) {
@@ -693,6 +709,17 @@ const onEdit = async (row) => {
                 <img src={draft.imageUrl} alt="Vista previa" style={{ marginTop: 6, width: 90, height: 90, objectFit: "cover", borderRadius: 8, border: "1px solid #e5e7eb" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
               ) : null}
             </label>
+            {[["marcaId", "Marca", "marcas"], ["unidadId", "Unidad de medida", "unidades"]].map(([campo, titulo, tipo]) => (
+              <label key={campo}>
+                <span>{titulo}</span>
+                <select className="select" value={draft[campo]} onChange={(e) => setDraft((d) => ({ ...d, [campo]: e.target.value }))}>
+                  <option value="">Sin {titulo.toLowerCase()}</option>
+                  {catalogos[tipo].filter((c) => c.activo || String(c.id) === draft[campo]).map((c) => (
+                    <option key={c.id} value={c.id}>{c.codigo ? `${c.nombre} (${c.codigo})` : c.nombre}{c.activo ? "" : " · desactivada"}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
             {/* Lo que va y vuelve: al devolverlo suma stock y no se cobra; el
                 monto queda informado aparte como equipamiento prestado
                 (v_pedido_items_neto: Subtotal no lo incluye, MontoPrestado sí). */}
