@@ -83,6 +83,13 @@ main() {
     git -C "$APP" worktree add --force --detach "$STAGE" "$DESTINO" >/dev/null
   fi
 
+  # Que el servidor nuevo no importe archivos o paquetes que no existen. Si falla,
+  # se corta acá: todavía no se cambió nada y la app sigue con la versión anterior.
+  # (Un commit viejo, sin este control, se publica como antes.)
+  if [ -f "$STAGE/scripts/check-imports.mjs" ]; then
+    node "$STAGE/scripts/check-imports.mjs" "$STAGE/server" || { decir "No se publica: el servidor nuevo no arrancaría. La app sigue con la versión anterior."; exit 1; }
+  fi
+
   # Estos archivos viven sólo en el servidor y el build los necesita.
   local f
   for f in .env .env.production; do
